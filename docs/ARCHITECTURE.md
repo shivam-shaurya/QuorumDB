@@ -6,8 +6,10 @@
 
 QuorumDB is a standalone Java distributed KV database with a custom persistent log, deterministic state machine, fixed-membership Raft consensus and an observable developer playground. It is independent of Orchestrix.
 
-Current milestone: **M6 gate reached, awaiting review.** Last verified: 2026-12-20:
-- `./gradlew build --rerun-tasks`: 643/643 tests pass (JDK 25 with `--release 21`, macOS arm64);
+Current milestone: **M7 gate reached (ReadIndex reads), awaiting review.** M6 is committed and pushed to `shivam-shaurya/QuorumDB`, where CI (build, web, compose) passed. Last verified: 2026-12-20:
+- `./gradlew build --rerun-tasks`: 749/749 tests pass (JDK 25 with `--release 21`, macOS arm64);
+- M7 ReadIndex benchmark `benchmarks/results/2026-12-20-m7` (see [BENCHMARKS.md](BENCHMARKS.md));
+- the items below are from the M6 gate and were not repeated for M7:
 - `web/`: `npm run build` passes; Playwright end-to-end tests 4/4 against the running stack;
 - clean-checkout start (all non-ignored files copied to a fresh directory, separate Compose project): build, all containers healthy, `compose-smoke.sh` OK, `lab-smoke.sh` 6/6 PASSED, e2e 4/4, data and dedup preserved across `down`/`up`;
 - benchmark run `benchmarks/results/2026-12-20-m6` (see [BENCHMARKS.md](BENCHMARKS.md)).
@@ -15,12 +17,12 @@ Specification: ../QUORUMDB_MASTER_PROMPT.md. Persistent instructions: ../CLAUDE.
 
 | Component | Status | Evidence |
 |---|---|---|
-| Build, modules, CI workflow | Implemented. Local build verified; CI **not yet run** (nothing pushed) | `./gradlew build`; `.github/workflows/ci.yml` |
+| Build, modules, CI workflow | Verified: local build, and GitHub Actions passed on the pushed M6 code | `./gradlew build`; `.github/workflows/ci.yml` |
 | KV commands / CAS / request dedup | Verified (unit) | `KvStateMachineTest` (13), `CommandCodecTest` (4) |
 | Binary log / recovery / dir lock | Verified (unit + crash-point + real SIGKILL) | `DurableLogTest` (9), `DirectoryLockTest` (3), `ProcessCrashTest` (3 runs) |
 | Standalone DB + CLI | Verified (integration) | `StandaloneDbTest` (7), manual CLI session in history |
 | Hard state (term/vote) | Verified (unit + restart) | `HardStateFileTest` (3), `DurableRaftStorageTest` (4) |
-| Raft core / simulated transport | Verified in simulation (not on a real network) | `RaftNodeTest` (24), `SimulationTest` (509: 300 seeded fault runs + 200 seeded runs with snapshots + 9 scripted incl. Figure 8), extra sweeps of 5 000 seeds each (with and without snapshots) |
+| Raft core / simulated transport | Verified in simulation (not on a real network) | `RaftNodeTest` (30), `SimulationTest` (609: +100 long-delay read seeds since M7; 300 seeded fault runs + 200 seeded runs with snapshots + 9 scripted incl. Figure 8), extra sweeps of 5 000 seeds each (with and without snapshots) |
 | Three real networked nodes (gRPC) | Verified (localhost JVMs + Docker Compose) | `ClusterProcessTest` (8), compose smoke |
 | Commit/apply replies, logged GET, CAS, dedup over Raft | Verified (integration) | `ClusterProcessTest`: failover, no-quorum, full restart, CAS contention |
 | Client SDK/CLI with retries; history linearizability checker | Verified (unit + 2 real histories) | `LinearizabilityCheckerTest` (11), history tests in `ClusterProcessTest` |
@@ -32,12 +34,13 @@ Specification: ../QUORUMDB_MASTER_PROMPT.md. Persistent instructions: ../CLAUDE.
 | Guided experiments 1–6 (lab runner) | Verified (3 supervisor JVMs locally + Docker Compose) | `GatewayLabTest` (6 scenarios, 8 consecutive green runs), `scripts/lab-smoke.sh` in Compose |
 | Web console | Builds and renders live data (headless screenshots of 5 pages). No automated UI tests | `web/`, `npm run build` |
 | Leader group commit | Verified (unit + simulation + real processes + benchmark) | `RaftNodeTest` (+2), `SimulationTest` (batched proposals in all seeded runs), `NodeConfigTest` (3), before/after in BENCHMARKS.md |
-| Load and failover benchmarks | Measured (local JVMs, one laptop) | `scripts/bench.sh`, `benchmarks/results/2026-12-20-m6/`, `BenchTest` (3) |
+| Load and failover benchmarks | Measured (local JVMs, one laptop) | `scripts/bench.sh`, `benchmarks/results/2026-12-20-m6/` and `-m7/`, `BenchTest` (3) |
 | Console end-to-end tests | Verified locally (Playwright, real browser, running stack) | `web/e2e/console.spec.ts` (4) |
 | Container hardening, digest-pinned images | Verified (clean-checkout run) | `docker-compose.yml`, `Dockerfile`, [SECURITY.md](SECURITY.md) |
-| Linux CI (build, web, Compose + lab + e2e) | Written, **not run** (nothing pushed) | `.github/workflows/ci.yml` |
+| Linux CI (build, web, Compose + lab + e2e) | Verified on GitHub Actions for M6; M7 not pushed yet | `.github/workflows/ci.yml` |
 | Cloud deployment | Guide only, **not executed**; no public URL | [DEPLOYMENT.md](DEPLOYMENT.md) |
-| Custom LSM backend | Optional future work (M7) | None |
+| ReadIndex reads (default GET path, M7) | Verified (unit + simulation with stale-read check + mutation checks + real processes + benchmark) | `RaftNodeTest` (+4), `SimulationTest` (reads in every random run, +100 long-delay seeds), `KvStateMachineTest` (+1), `NodeConfigTest` (+read mode), `ClusterProcessTest.readIndexGetAddsNoLogEntryWhileLoggedModeDoes`, ADR 0016 |
+| Custom LSM backend | Optional future work | None |
 
 ## 2. Architecture
 
@@ -185,7 +188,7 @@ sequenceDiagram
 - Commit point in standalone mode is the return of the durable append. A command is answered only after `force` returns.
 - If `append` throws, the outcome is **unknown**: the record may be on disk and will then apply on the next open. The DB instance refuses further commands until it is reopened.
 - A record that reached disk without an acknowledgement (crash between write and reply) is committed and applied on recovery. The client saw a failure or timeout, so its outcome was ambiguous, never "not written".
-- Every command (GET included) is logged (ADR 0006).
+- Every command (GET included) is logged (ADR 0006). This is the standalone DB only; in the cluster, GET uses ReadIndex since M7 (section 3.4).
 
 ### 3.2 Raft protocol (M2, implemented in `raft-core`, verified in simulation)
 
@@ -292,6 +295,28 @@ Group commit (M6, [ADR 0015](adr/0015-leader-group-commit.md)): each loop iterat
 
 The leader's no-op payload is `CommandCodec.encode(Noop)`, applied as `NoopApplied` so that indices stay contiguous in the state machine.
 
+### 3.4 ReadIndex GET (M7, verified; ADR 0016)
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant L as Leader loop
+  participant F as Followers
+  C->>L: GET k (queued)
+  L->>L: own-term no-op committed? no → logged GET (3.3)
+  L->>L: readIndex = commitIndex; requiredSeq[p] = next seq
+  L->>F: AppendEntries/heartbeat (one round per batch of GETs)
+  F-->>L: same-term replies with seq ≥ requiredSeq
+  L->>L: majority (self included) and lastApplied ≥ readIndex
+  L-->>C: OK value, log_index = lastApplied (no log entry, no dedup record)
+  Note over L: step-down → NOT_LEADER · not confirmed in time → UNAVAILABLE (a read has no effect)
+```
+
+- Complexity: per batch of B reads, one message per follower and O(B·n) acknowledgement bookkeeping. No disk write.
+- Ownership: all ReadIndex state lives in `RaftNode` and is touched only by the node loop thread. `NodeServer` keeps the waiters.
+- No leases and no clock assumption. A deposed leader cannot gather a majority of same-term replies to messages sent after the read arrived.
+- `--read-mode log` restores logged GETs; the logged path is also the automatic fallback until the new leader is ready.
+
 ## 4. Persistence layout and crash model (M1 verified)
 
 Data directory:
@@ -370,7 +395,7 @@ Simulator faults: 10% drop, 5% duplication, delivery delay 1–5 ticks (which re
 
 Client-level guarantees (M3), verified on real processes but not proven:
 - A success (`OK` / `Committed`) is sent only after the command's entry is committed by a current-term majority and applied locally.
-- Logged GETs give no stale successful reads: no violation was observed in the histories checked.
+- Logged GETs (M3–M6), and ReadIndex GETs since M7, give no stale successful reads: no violation was observed in the histories checked. The simulator also checks every confirmed ReadIndex read against the highest index known committed when the read was issued.
 - Retries with the same request id apply at most once and return the original result, including after a full-cluster restart.
 - With only 1 of 3 nodes up, no write succeeds; the client reports `Unknown`, never "not written".
 - Concurrent CAS on one version has exactly one winner.
@@ -408,7 +433,7 @@ Experiment 3 (isolated old leader with client access) is not run on real process
 | [0003](adr/0003-log-frame-format-and-recovery.md) | Frame format, header CRC, fail-closed recovery rule | Accepted |
 | [0004](adr/0004-versions-dedup-and-limits.md) | Version = log index; dedup by (clientId, seq) + SHA-256; deterministic limits | Accepted |
 | [0005](adr/0005-concurrency-ownership.md) | Serialized single owner (writer lock now, event loop in M2) | Accepted (standalone) |
-| [0006](adr/0006-logged-reads.md) | Logged GET in v1 | Accepted |
+| [0006](adr/0006-logged-reads.md) | Logged GET in v1 | Superseded as default by 0016; still `--read-mode log` and the not-ready fallback |
 | [0007](adr/0007-deterministic-tick-driven-raft-core.md) | Deterministic tick-driven RaftNode behind storage/transport interfaces | Accepted |
 | [0008](adr/0008-hard-state-and-restart-strategy.md) | Atomic term+vote file; restart with commitIndex=0, no durable watermark | Accepted; restart part amended by 0013 |
 | [0009](adr/0009-replication-flow-control.md) | Per-follower seq for flow control; batch limits; hint backtracking; no PreVote | Accepted |
@@ -417,6 +442,7 @@ Experiment 3 (isolated old leader with client access) is not run on real process
 | [0012](adr/0012-client-retries-and-linearizability-checking.md) | Client retry/outcome rules; per-key WGL checker | Accepted |
 | [0013](adr/0013-snapshots-compaction-and-install-snapshot.md) | Single-file atomic snapshot then log rewrite; restore on start; chunked InstallSnapshot with CRC32C; deviation from generations+manifest | Accepted |
 | [0015](adr/0015-leader-group-commit.md) | Leader group commit: natural batching per loop iteration, one fsync per batch, `--max-batch` knob | Accepted |
+| [0016](adr/0016-readindex-reads.md) | ReadIndex GET: quorum heartbeat confirmation after own-term commit, apply barrier, no leases; logged fallback | Accepted |
 | [0014](adr/0014-gateway-telemetry-and-constrained-fault-lab.md) | Observe/NodeAdmin gRPC; supervisor PID 1 for kill/start (no Docker socket); gateway REST + lab with lease and heal; console served by the gateway | Accepted |
 
 ## 8. Verification and benchmarks
@@ -528,7 +554,15 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - the cloud deployment guide is unexecuted; public exposure would still need per-visitor quotas, an isolated sandbox with reset, and TLS (not implemented);
   - the demo video was recorded locally and is not in the repository;
   - Playwright 1.66.1 expects Chromium revision 1260; the local run used the cached 1255 build via `PW_CHROMIUM`.
-- Next (optional M7, separate ADR first): ReadIndex reads, async/pipelined log writes, client sessions for dedup expiry, or the LSM backend. Before that: push and get CI green (needs the user's approval).
+- M7 limitations:
+  - ReadIndex reads are served by the leader only; followers forward nothing and answer NOT_LEADER (no follower reads);
+  - each batch of reads costs a heartbeat round, so read latency is about one network round trip plus a loop iteration. There are no lease reads, by design;
+  - a GET retried with the same request id may return a newer value than the earlier attempt (still linearizable), and a request id reused for a different GET is no longer reported as RequestConflict;
+  - the mutation "count replies to messages sent before the read" is caught only by a scripted unit test, not by the random simulator: the simulator drops partition-crossing messages at delivery instead of delaying them past a heal;
+  - writes still use one dedup slot each (lifetime cap 100 000);
+  - mixed read/write throughput regressed (641 → 512 ops/s at 16 clients): reads force an extra replication round under one-in-flight flow control instead of sharing the write batch. Not fixed (BENCHMARKS.md).
+- Next: async/pipelined log writes, client sessions for dedup expiry, follower reads, or the LSM backend (each needs its own ADR first).
+- Superseded plan text, kept for history — Next (optional M7, separate ADR first): ReadIndex reads, async/pipelined log writes, client sessions for dedup expiry, or the LSM backend. Before that: push and get CI green (needs the user's approval).
 - Superseded plan text, kept for history — Next: M6. Benchmarks with raw evidence (throughput/latency vs. fsync cost, election time distribution), longer randomized linearizability runs over the real cluster, CI proven on GitHub, deployment hardening (and public hosting only with explicit approval).
 
 ## 10. Append-only architecture history
@@ -744,6 +778,39 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
     - REST PUT `release:check` → version 252, then `docker compose down` (3 s, graceful) and `up`, then GET → FOUND version 252, same-id retry → original version 252;
     - finally `docker compose down -v` of that throwaway project only. The real `quorumdb_*` volumes were not touched.
 - Remaining limitations: see section 9 (M6 limitations).
+
+### 2026-12-20 — M7: ReadIndex reads
+- Milestone: M7 gate. Base commit `7c07da2` (M6 + license, pushed); M7 changes are committed locally on top of it.
+- Problem and reason: a logged GET costs a durable majority append and a dedup slot. M6 measured GET-only throughput at 792 ops/s, close to writes (686), and found that reads helped exhaust the 100 000-id dedup cap.
+- Affected files:
+  - `raft-core`: `RaftNode` (`requestReadBatch`, `drainReadResults`, `ReadStatus`, `ReadResult`, `leaderNoopIndex`; reads acknowledged in the AppendEntries/InstallSnapshot response handlers, completed after apply, failed on step-down);
+  - `kv`: `KvStateMachine.read` (side-effect free);
+  - `node`: `NodeConfig` (`--read-mode`), `NodeServer` (`flushReads` before `flushProposals`, `serveReads` after the tick, NOT_READY → logged fallback, telemetry);
+  - `contracts/observe.proto` (`read_index_reads`, `read_index_fallbacks`);
+  - `benchmarks/Bench` (records the new counters), `scripts/bench.sh` (ReadIndex vs logged scenarios, `ONLY=` filter);
+  - `docker-compose.yml`, `.env.example` (`QUORUMDB_READ_MODE`);
+  - `gateway/Lab` (expectation text only), console wording (Commands, Architecture pages);
+  - tests: `RaftNodeTest` (+4), `Simulation`/`SimulationTest` (reads plus the STALE READ check, long-delay variant), `KvStateMachineTest` (+1), `NodeConfigTest`, `ClusterProcessTest` (+1);
+  - docs: ADR 0016 (new), ADR 0006 status, `API.md`, `BENCHMARKS.md`, `RUNBOOK.md`, `SECURITY.md`, README, CHANGELOG.
+- Previous → new:
+  - GET appended, committed and applied as a log command → GET confirmed by one heartbeat majority after the leader's own-term no-op commits, then served from the state machine once `lastApplied ≥ readIndex`;
+  - GETs used a dedup slot → they do not.
+- Protocol, storage, guarantee and API impact:
+  - no wire or disk format change (it reuses AppendEntries and seq echoes); two telemetry fields added;
+  - linearizable reads are kept (safety argument in ADR 0016);
+  - GET `log_index` now means the applied index served; a failed or expired read is NOT_LEADER / UNAVAILABLE with no effect;
+  - new flag `--read-mode`.
+- Alternatives: lease reads (rejected: clock assumption), follower reads (deferred), keeping logged GETs (still available).
+- Migration and rollback: none on disk. `QUORUMDB_READ_MODE=log` restores M6 behaviour.
+- Bugs found: none in product code. A new `ClusterProcessTest` first failed because its second cluster's log directory did not exist (test setup only).
+- Verification commands and observed results:
+  - `./gradlew build --rerun-tasks`: BUILD SUCCESSFUL, 749 tests, 0 failures (643 + RaftNodeTest 4, SimulationTest 100 long-delay seeds, KvStateMachineTest 1, ClusterProcessTest 1);
+  - raft-core 554/554 with reads in every random run: 13 020 reads confirmed, 3 594 failed on step-down, 0 stale. Long-delay variant (`maxDelay` 40) 100/100;
+  - mutation checks (each reverted, original restored and byte-compared): skipping the majority confirmation → 164 STALE READ seeds; skipping the own-term no-op check → 270 STALE READ seeds; counting replies to messages sent before the read → caught only by `RaftNodeTest`;
+  - sweep `-Dquorumdb.sim.first=1000 -Dquorumdb.sim.seeds=5000 -Dquorumdb.sim.snapshotSeeds=5000 -Dquorumdb.sim.longDelaySeeds=1000` → 11 009 tests, 0 failures, about 25 s; 259 551 reads confirmed, 71 231 failed on step-down, 0 stale;
+  - node 15/15, including both linearizability-checked histories now using ReadIndex GETs; gateway 12/12 (all six experiments);
+  - `ONLY='read-|mixed-' scripts/bench.sh m7`: 7 scenarios × 3 trials, all OK. Read-only ReadIndex 23 597 vs logged 600 ops/s (16 clients) and 48 592 vs 2 360 (64 clients). **Mixed regressed** from 641 to 512 ops/s (likely flow-control interaction, see BENCHMARKS.md). 0 missing acknowledged writes.
+- Remaining limitations: see section 9 (M7 limitations). Docker/Compose and Playwright were not rerun for M7; CI will cover them once pushed.
 
 ### Entry template — copy for every material change
 

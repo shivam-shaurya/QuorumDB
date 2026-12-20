@@ -1,8 +1,15 @@
 # Changelog
 
-All notable changes. Dates are local (YYYY-MM-DD). Nothing has been released or pushed yet.
+All notable changes. Dates are local (YYYY-MM-DD). M0–M6 and the license are pushed to GitHub; nothing is released.
 
 ## [Unreleased]
+
+### 2026-12-20 — M7
+- **ReadIndex reads** (ADR 0016, supersedes ADR 0006 as default): a GET is served by the leader after its own-term no-op commits, one heartbeat majority confirms leadership, and `lastApplied ≥ readIndex`. No log entry, no dedup slot, no leases. Falls back to a logged GET while the leader is not ready. `--read-mode readindex|log` / `QUORUMDB_READ_MODE` (default `readindex`). Telemetry `read_index_reads`, `read_index_fallbacks`.
+- API semantics: GET `log_index` is now the applied index served; a failed or expired read returns NOT_LEADER / UNAVAILABLE (no effect); a same-id GET retry may return a newer value.
+- Simulator checks every confirmed read for staleness; a new long-delay variant. Mutation checks recorded in ADR 0016.
+- Benchmark run `2026-12-20-m7`: read-only 600 → 23 597 ops/s (16 clients), 2 360 → 48 592 (64). **Mixed workload regressed 641 → 512 ops/s** (documented, not fixed). `scripts/bench.sh` gains ReadIndex/logged scenarios and an `ONLY=` filter; the summary column is relabelled to fsyncs per logged command.
+- Tests: 749 passing (+106).
 
 ### 2026-12-20
 - Added the MIT license (`LICENSE`) and a License section in the README.

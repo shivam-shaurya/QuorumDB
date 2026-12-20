@@ -345,7 +345,7 @@ final class Lab implements AutoCloseable {
             Outcome w2 = put(shortClient, ambiguous, k, "9");
             check("write with two nodes down", "not Committed (Unknown or not executed): one node cannot commit", fmt(w2), !(w2 instanceof Outcome.Committed));
             Outcome r = get(shortClient, k);
-            check("read with two nodes down", "not Committed: reads are logged and need a majority too", fmt(r), !(r instanceof Outcome.Committed));
+            check("read with two nodes down", "not Committed: a read needs a majority to confirm the leader (ReadIndex) or to commit it (logged mode)", fmt(r), !(r instanceof Outcome.Committed));
             start(followers.get(0));
             requireLeader(ids, 0);
             Outcome retry = put(all, ambiguous, k, "9");

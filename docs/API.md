@@ -43,7 +43,7 @@ Scenario ids: `leader-failover`, `majority-loss`, `isolated-leader`, `snapshot-c
 
 ## Node observation API (M5), `observe.proto`, client port 7001
 `quorumdb.observe.v1.Observe`, read-only, no auth (same exposure as `Kv`):
-- `Telemetry(after_event_seq) → NodeTelemetry`: `status`, `boot_id` (new per process), `started_at_ms`, `observed_at_ms`, `storage` (`StorageStats`; since M6 also `proposal_batches`, `batched_commands`, `max_batch` for group commit), `progress` (leader's per-peer match/next), `events` with seq > `after_event_seq` (ring of 500; seq restarts with the process), `isolated`.
+- `Telemetry(after_event_seq) → NodeTelemetry`: `status`, `boot_id` (new per process), `started_at_ms`, `observed_at_ms`, `storage` (`StorageStats`; since M6 also `proposal_batches`, `batched_commands`, `max_batch` for group commit; since M7 `read_index_reads`, `read_index_fallbacks`), `progress` (leader's per-peer match/next), `events` with seq > `after_event_seq` (ring of 500; seq restarts with the process), `isolated`.
 - `Log(from_index, limit ≤ 200, default 50) → LogSlice`: first available index, last/commit/applied/snapshot indices and entries `{index, term, type, key, client_id, sequence, value_bytes}`. Values are never returned.
 
 ## Node admin API (M5, private), `admin.proto`, admin port 7201
@@ -71,7 +71,7 @@ Service `quorumdb.kv.v1.Kv` on each node's client port (default 7001). Plaintext
 | `INVALID_ARGUMENT` | Validation failed (key, value or id limits; missing or contradictory fields; uint64 above 2^63-1) | no | fix the request |
 
 - `result` variants inside `OK` are committed results: `written{version}`, `found{value,version}`, `absent`, `deleted{previous_version}`, `cas_mismatch{absent | version}`, `request_conflict` (same id, different payload), `rejected{reason}`. A CAS mismatch is a definitive committed result, not an error.
-- GET is a logged command (ADR 0006): it costs one replication round and returns state as of its commit index.
+- GET (M7, ADR 0016): by default a **ReadIndex** read. The leader confirms with a majority, via a heartbeat sent after the request, that it is still leader, waits until it has applied everything committed before the request, then answers from its state. No log entry and no dedup record are created. `log_index` is the applied index the answer reflects. A retry with the same request id may return a newer value (still linearizable). A read that fails returns NOT_LEADER (leadership lost) or UNAVAILABLE (not confirmed within the timeout); both mean no effect. With `--read-mode log`, or while a new leader has not committed its first entry, GET is a logged command as before (ADR 0006): one replication round, a dedup record, and `log_index` = its own entry.
 
 `Status(StatusRequest) → NodeStatus`: the node's own `role`, `term`, `leader_hint`, `last_index`, `commit_index`, `last_applied`, `pending_requests` and (M4) `snapshot_index` (0 = no snapshot; log entries at or below it are compacted away). This is not an authoritative view of the cluster, and an isolated node may report LEADER in an old term.
 
@@ -90,6 +90,7 @@ Envelope bodies: `request_vote`, `request_vote_response`, `append_entries`, `app
 
 Node flags:
 - (M4) `--snapshot-every N` / `QUORUMDB_SNAPSHOT_EVERY` (default 10 000 applied entries).
+- (M7) `--read-mode readindex|log` / `QUORUMDB_READ_MODE` (default `readindex`). There is no lease mode; reads never depend on clocks.
 - (M6) `--max-batch N` / `QUORUMDB_MAX_BATCH` (1..256, default 256): the most client commands the leader appends with one durable write (group commit, ADR 0015). `1` = one fsync per command (the pre-M6 behaviour).
 
 # Standalone Java API and CLI (M1)

@@ -38,7 +38,7 @@ QuorumDB is a learning and portfolio project. This document describes what is ac
 | Value size | ≤ 64 KiB (gateway demo: ≤ 1 KiB) | `Command`, gateway | as above |
 | clientId | ≤ 64 UTF-8 bytes (gateway: `[A-Za-z0-9_.:-]{1,64}`) | `Command`, gateway | as above |
 | Distinct keys | 100 000 | `KvStateMachine` | committed `Rejected(KEY_LIMIT)` |
-| Dedup records (distinct request ids, reads included) | 100 000 per cluster lifetime | `KvStateMachine` | committed `Rejected(DEDUP_LIMIT)`. No eviction (unsafe), so a long-lived cluster eventually stops accepting new request ids. See BENCHMARKS.md |
+| Dedup records (distinct request ids; since M7 writes only, unless `--read-mode log`) | 100 000 per cluster lifetime | `KvStateMachine` | committed `Rejected(DEDUP_LIMIT)`. No eviction (unsafe), so a long-lived cluster eventually stops accepting new request ids. See BENCHMARKS.md |
 | Client gRPC message | 1 MiB | node client port | gRPC `RESOURCE_EXHAUSTED` |
 | Peer gRPC message | 8 MiB (snapshot chunk ≤ 512 KiB) | node peer port | rejected; Raft retries |
 | Event-loop queue / pending requests | 10 000 queued tasks; 1 000 pending (`QUORUMDB_MAX_PENDING`) | node | `OVERLOADED` (definitive, not appended) |

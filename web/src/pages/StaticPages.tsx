@@ -1,4 +1,4 @@
-// HISTORICAL results copied from benchmarks/results/2026-12-20-m6/summary.md (medians of 3 trials). Not live data.
+// HISTORICAL results copied from benchmarks/results/2026-12-20-m6/ and -m7/summary.md (medians of 3 trials). Not live data.
 const RUN = "2026-12-20, Apple M5 laptop (10 cores, macOS 27.2, APFS), JDK 25, three node JVMs on localhost";
 const ROWS: [string, string, string, string, string][] = [
   ["3 nodes, 1 client, write", "96", "10.8", "13.3", "one command at a time: leader fsync, then follower fsync"],
@@ -6,7 +6,10 @@ const ROWS: [string, string, string, string, string][] = [
   ["3 nodes, 16 clients, write", "686", "23.9", "33.3", "group commit: mean batch 4.2"],
   ["3 nodes, 64 clients, write, group commit off", "335", "184.6", "329.7", ""],
   ["3 nodes, 64 clients, write", "2,697", "22.9", "42.7", "mean batch 16.2"],
-  ["3 nodes, 16 clients, logged GET only", "792", "19.5", "35.2", "reads go through the log too"],
+  ["3 nodes, 16 clients, logged GET only", "792", "19.5", "35.2", "M6: reads went through the log too"],
+  ["M7 run: 3 nodes, 16 clients, ReadIndex GET only", "23,597", "0.62", "1.60", "same session, logged GET: 600 ops/s"],
+  ["M7 run: 3 nodes, 64 clients, ReadIndex GET only", "48,592", "1.17", "3.94", "same session, logged GET: 2,360 ops/s"],
+  ["M7 run: 3 nodes, 16 clients, mixed (ReadIndex)", "512", "31.1", "48.1", "slower than logged (641): see BENCHMARKS.md"],
   ["1 node, 1 client, write", "272", "4.0", "5.2", "no replication: one fsync"],
   ["1 node, 16 clients, write", "2,174", "7.5", "9.7", ""],
 ];
@@ -15,7 +18,7 @@ export function BenchmarksPage() {
   return (
     <section>
       <h1>Benchmarks</h1>
-      <p className="callout warn">Historical results, not live: recorded {RUN}. Raw JSON per trial is in <code>benchmarks/results/2026-12-20-m6/</code>;
+      <p className="callout warn">Historical results, not live: recorded {RUN}. Raw JSON per trial is in <code>benchmarks/results/2026-12-20-m6/</code> and <code>2026-12-20-m7/</code>;
         rerun with <code>scripts/bench.sh</code>. Live, gateway-observed numbers are on the Commands page.</p>
       <table className="table">
         <thead><tr><th>scenario</th><th>committed ops/s</th><th>p50 ms</th><th>p99 ms</th><th>note</th></tr></thead>
@@ -45,7 +48,7 @@ export function ArchitecturePage() {
       <h2>What it guarantees</h2>
       <ul>
         <li>A success is sent only after a current-term majority has stored the command and it has been applied.</li>
-        <li>Reads go through the log, so a successful read is not stale.</li>
+        <li>Reads use ReadIndex: the leader confirms with a majority that it is still the leader, then answers from state that includes every write committed before the read. No log entry, no clock-based lease, never stale.</li>
         <li>Retrying with the same request id applies a command at most once and returns the original result, even across restarts and snapshots.</li>
         <li>A timeout is reported as an unknown outcome, never as "not written".</li>
       </ul>

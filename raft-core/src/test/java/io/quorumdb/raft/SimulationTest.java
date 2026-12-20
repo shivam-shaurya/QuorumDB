@@ -35,6 +35,23 @@ class SimulationTest {
         runRandomFaults(new Simulation(n, seed, new Simulation.Faults(0.10, 0.05, 5), CFG), n);
     }
 
+    static LongStream longDelaySeeds() {
+        long first = Long.getLong("quorumdb.sim.first", 1);
+        return LongStream.range(first, first + Long.getLong("quorumdb.sim.longDelaySeeds", 100));
+    }
+
+    /**
+     * Messages delayed up to 40 ticks (longer than an election plus a commit), as after a process pause or a
+     * congested link: a reply to an old heartbeat can arrive after a newer leader committed writes. ReadIndex
+     * must not count such a reply as confirming a later read (M7).
+     */
+    @ParameterizedTest(name = "seed {0}")
+    @MethodSource("longDelaySeeds")
+    void randomFaultsWithLongDelaysNeverServeStaleReads(long seed) {
+        int n = seed % 2 == 0 ? 3 : 5;
+        runRandomFaults(new Simulation(n, seed, new Simulation.Faults(0.10, 0.05, 40), CFG), n);
+    }
+
     /** Snapshot chunk size of 48 bytes, so every transfer spans many InstallSnapshot messages. */
     static final RaftConfig SNAP_CFG = new RaftConfig(10, 20, 3, 8, 48);
     static final java.util.concurrent.atomic.AtomicInteger RANDOM_SNAPSHOT_TRANSFERS = new java.util.concurrent.atomic.AtomicInteger();
@@ -60,6 +77,15 @@ class SimulationTest {
         runRandomFaults(sim, n);
         RANDOM_SNAPSHOT_TRANSFERS.addAndGet(sim.snapshotTransfers);
         RANDOM_SNAPSHOT_SEEDS.incrementAndGet();
+    }
+
+    static final java.util.concurrent.atomic.AtomicInteger READS_CONFIRMED = new java.util.concurrent.atomic.AtomicInteger();
+    static final java.util.concurrent.atomic.AtomicInteger READS_FAILED = new java.util.concurrent.atomic.AtomicInteger();
+
+    @org.junit.jupiter.api.AfterAll
+    static void randomRunsExercisedReadIndex() {
+        System.out.println("ReadIndex reads in random runs: confirmed " + READS_CONFIRMED.get() + ", failed on step-down " + READS_FAILED.get());
+        if (RANDOM_SNAPSHOT_SEEDS.get() >= 50) assertTrue(READS_CONFIRMED.get() > 0 && READS_FAILED.get() > 0, "random runs must confirm and fail reads");
     }
 
     @org.junit.jupiter.api.AfterAll
@@ -88,8 +114,12 @@ class SimulationTest {
                 other.removeAll(side);
                 sim.partition(List.of(side, other));
             } else if (r < 0.068) sim.heal();
+            // ReadIndex reads on random live nodes, including isolated old leaders (must never return stale data).
+            if (step % 7 == 0 && !up.isEmpty()) sim.requestRead(up.get(step / 7 % up.size()));
             sim.step();
         }
+        READS_CONFIRMED.addAndGet(sim.readsConfirmed);
+        READS_FAILED.addAndGet(sim.readsFailed);
         sim.heal();
         for (String id : sim.ids) if (!sim.up().contains(id)) sim.start(id);
         sim.faults = Simulation.Faults.NONE;

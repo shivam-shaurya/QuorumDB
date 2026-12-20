@@ -32,6 +32,20 @@ class KvStateMachineTest {
     }
 
     @Test
+    void readIsSideEffectFreeAndReturnsACopy() {
+        apply(new Put(id(), "k", b("v1")));
+        int dedup = sm.dedupCount();
+        long applied = sm.lastApplied();
+        Found f = (Found) sm.read("k");
+        assertEquals(new Found(b("v1"), 1), f);
+        assertEquals(new Absent(), sm.read("missing"));
+        assertEquals(dedup, sm.dedupCount(), "no dedup record");
+        assertEquals(applied, sm.lastApplied(), "nothing applied");
+        f.value()[0] = 'X';
+        assertEquals(new Found(b("v1"), 1), sm.read("k"), "caller cannot mutate stored state");
+    }
+
+    @Test
     void casAbsentAndVersioned() {
         assertEquals(new Written(1), apply(new Cas(id(), "k", OptionalLong.empty(), b("a"))));
         assertEquals(new CasMismatch(OptionalLong.of(1)), apply(new Cas(id(), "k", OptionalLong.empty(), b("b"))));

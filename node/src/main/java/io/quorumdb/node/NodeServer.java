@@ -91,6 +91,12 @@ public final class NodeServer implements AutoCloseable {
     private record PendingProposal(byte[] payload, StreamObserver<CommandReply> observer) {}
     static final int MAX_TASKS_PER_ITERATION = 256;
     private long batches, batchedCommands, maxBatch; // loop-owned group-commit counters (telemetry)
+    /** Loop-owned ReadIndex state (M7): GETs collected this iteration, and reads awaiting confirmation. */
+    private record PendingGet(Command.Get get, byte[] payload, StreamObserver<CommandReply> observer) {}
+    private record ReadWaiter(Command.Get get, StreamObserver<CommandReply> observer, long deadlineNanos) {}
+    private final List<PendingGet> pendingGets = new ArrayList<>();
+    private final Map<Long, ReadWaiter> readWaiters = new HashMap<>();
+    private long nextReadId = 1, readIndexReads, readIndexFallbacks;
     private final Map<Long, Waiter> waiters = new HashMap<>(); // loop-owned: log index -> client waiting for it
     private final Map<String, Peer> peers = new HashMap<>();
     private final Consumer<Throwable> onFatal;
@@ -187,6 +193,7 @@ public final class NodeServer implements AutoCloseable {
                     task.run();
                     task = n + 1 < MAX_TASKS_PER_ITERATION && System.nanoTime() - nextTick < 0 ? queue.poll() : null;
                 }
+                flushReads(); // before proposals: a not-ready read falls back to the logged path this iteration
                 flushProposals();
                 long now = System.nanoTime();
                 if (now - nextTick >= 0) {
@@ -195,6 +202,7 @@ public final class NodeServer implements AutoCloseable {
                     nextTick += tickNanos;
                     if (now - nextTick > 10 * tickNanos) nextTick = now + tickNanos; // after a long pause, don't burst ticks
                 }
+                serveReads(now);
                 observeRole();
                 maybeSnapshot();
                 observeStorageAndFaults();
@@ -209,6 +217,10 @@ public final class NodeServer implements AutoCloseable {
             // Collected but never proposed, so definitively not appended.
             for (PendingProposal p : pendingProposals) reply(p.observer(), statusReply(CommandReply.Status.UNAVAILABLE, "node failed before proposing"));
             pendingProposals.clear();
+            for (PendingGet g : pendingGets) reply(g.observer(), statusReply(CommandReply.Status.UNAVAILABLE, "node failed; read had no effect"));
+            for (ReadWaiter w : readWaiters.values()) reply(w.observer(), statusReply(CommandReply.Status.UNAVAILABLE, "node failed; read had no effect"));
+            pendingGets.clear();
+            readWaiters.clear();
             log("FATAL: " + t);
             onFatal.accept(t);
         }
@@ -333,6 +345,61 @@ public final class NodeServer implements AutoCloseable {
         }
     }
 
+    private void readOnLoop(Command.Get get, byte[] payload, StreamObserver<CommandReply> obs) {
+        if (waiters.size() + pendingProposals.size() + readWaiters.size() + pendingGets.size() >= config.maxPendingRequests()) {
+            reply(obs, statusReply(CommandReply.Status.OVERLOADED, "too many pending requests"));
+            return;
+        }
+        pendingGets.add(new PendingGet(get, payload, obs));
+    }
+
+    /** ReadIndex (ADR 0016): one confirming heartbeat round for all GETs collected this iteration. */
+    private void flushReads() {
+        if (pendingGets.isEmpty()) return;
+        List<PendingGet> batch = List.copyOf(pendingGets);
+        pendingGets.clear();
+        List<Long> ids = new ArrayList<>(batch.size());
+        for (int i = 0; i < batch.size(); i++) ids.add(nextReadId + i);
+        switch (raft.requestReadBatch(ids)) {
+            case ACCEPTED -> {
+                long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.requestTimeoutMillis());
+                for (int i = 0; i < batch.size(); i++) readWaiters.put(ids.get(i), new ReadWaiter(batch.get(i).get(), batch.get(i).observer(), deadline));
+                nextReadId += batch.size();
+            }
+            case NOT_LEADER -> {
+                for (PendingGet g : batch) reply(g.observer(), CommandReply.newBuilder().setStatus(CommandReply.Status.NOT_LEADER)
+                        .setTerm(raft.currentTerm()).setLeaderHint(raft.status().leaderId().orElse("")).build());
+            }
+            case NOT_READY -> { // new leader before its term's no-op commits: use the logged GET path instead
+                readIndexFallbacks += batch.size();
+                for (PendingGet g : batch) pendingProposals.add(new PendingProposal(g.payload(), g.observer()));
+            }
+        }
+    }
+
+    /** Serves confirmed reads from the local state machine; failed or expired reads had no effect. */
+    private void serveReads(long now) {
+        for (RaftNode.ReadResult r : raft.drainReadResults()) {
+            ReadWaiter w = readWaiters.remove(r.id());
+            if (w == null) continue; // already expired
+            if (!r.confirmed()) {
+                reply(w.observer(), CommandReply.newBuilder().setStatus(CommandReply.Status.NOT_LEADER).setTerm(raft.currentTerm())
+                        .setLeaderHint(raft.status().leaderId().orElse("")).setMessage("leadership lost before the read was confirmed; it had no effect").build());
+                continue;
+            }
+            // lastApplied >= readIndex: the state reflects every write committed before the read arrived.
+            readIndexReads++;
+            reply(w.observer(), KvProto.ok(stateMachine.read(w.get().key()), stateMachine.lastApplied()).build());
+        }
+        for (Iterator<ReadWaiter> it = readWaiters.values().iterator(); it.hasNext(); ) {
+            ReadWaiter w = it.next();
+            if (now - w.deadlineNanos() >= 0) {
+                it.remove();
+                reply(w.observer(), statusReply(CommandReply.Status.UNAVAILABLE, "read not confirmed by a majority within the timeout; it had no effect"));
+            }
+        }
+    }
+
     private void expireWaiters(long now) {
         for (Iterator<Waiter> it = waiters.values().iterator(); it.hasNext(); ) {
             Waiter w = it.next();
@@ -394,7 +461,8 @@ public final class NodeServer implements AutoCloseable {
                 return;
             }
             byte[] payload = CommandCodec.encode(cmd);
-            if (!queue.offer(() -> submitOnLoop(payload, obs)))
+            Runnable task = config.readIndex() && cmd instanceof Command.Get g ? () -> readOnLoop(g, payload, obs) : () -> submitOnLoop(payload, obs);
+            if (!queue.offer(task))
                 reply(obs, statusReply(CommandReply.Status.OVERLOADED, "event loop queue full"));
         }
 
@@ -449,7 +517,8 @@ public final class NodeServer implements AutoCloseable {
                                 .setOpenMillis(TimeUnit.NANOSECONDS.toMillis(st.openNanos()))
                                 .setKeys(stateMachine.keyCount()).setDedupEntries(stateMachine.dedupCount())
                                 .setSnapshotEvery(config.snapshotEvery())
-                                .setProposalBatches(batches).setBatchedCommands(batchedCommands).setMaxBatch(maxBatch));
+                                .setProposalBatches(batches).setBatchedCommands(batchedCommands).setMaxBatch(maxBatch)
+                                .setReadIndexReads(readIndexReads).setReadIndexFallbacks(readIndexFallbacks));
                 raft.progress().forEach((peer, pr) -> b.addProgress(PeerProgress.newBuilder().setId(peer)
                         .setMatchIndex(pr.matchIndex()).setNextIndex(pr.nextIndex())));
                 b.addAllEvents(events.after(req.getAfterEventSeq(), MAX_EVENTS_PER_CALL));

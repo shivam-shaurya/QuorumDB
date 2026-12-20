@@ -11,7 +11,7 @@ import java.util.Map;
  */
 public record NodeConfig(String id, Path dataDir, int clientPort, int peerPort, Map<String, String> peers,
                          int tickMillis, int requestTimeoutMillis, int maxPendingRequests, int snapshotEvery,
-                         int adminPort, java.util.Optional<String> adminToken, int maxBatch) {
+                         int adminPort, java.util.Optional<String> adminToken, int maxBatch, boolean readIndex) {
     public NodeConfig {
         if (id == null || id.isBlank()) throw new IllegalArgumentException("--id is required");
         if (dataDir == null) throw new IllegalArgumentException("--data-dir is required");
@@ -24,7 +24,7 @@ public record NodeConfig(String id, Path dataDir, int clientPort, int peerPort, 
 
     @Override public String toString() { // never print the token
         return "NodeConfig[id=" + id + ", dataDir=" + dataDir + ", clientPort=" + clientPort + ", peerPort=" + peerPort
-                + ", peers=" + peers + ", maxBatch=" + maxBatch + ", adminPort=" + adminPort + ", admin=" + (adminToken.isPresent() ? "enabled" : "disabled") + "]";
+                + ", peers=" + peers + ", maxBatch=" + maxBatch + ", readMode=" + (readIndex ? "readindex" : "log") + ", adminPort=" + adminPort + ", admin=" + (adminToken.isPresent() ? "enabled" : "disabled") + "]";
     }
 
     /** Flags fall back to QUORUMDB_* environment variables (Compose-friendly). */
@@ -56,8 +56,18 @@ public record NodeConfig(String id, Path dataDir, int clientPort, int peerPort, 
                 // Environment only: a flag would be visible to every local user in the process list.
                 java.util.Optional.ofNullable(env.get("QUORUMDB_ADMIN_TOKEN")).filter(t -> !t.isBlank()),
                 // Group commit (M6): max client commands per durable append; 1 = the pre-M6 one-fsync-per-command behaviour.
-                Integer.parseInt(orDefault(get.apply("max-batch"), "256")));
+                Integer.parseInt(orDefault(get.apply("max-batch"), "256")),
+                // GET path (M7, ADR 0016): readindex = quorum-confirmed read without a log entry; log = logged GET (M1-M6).
+                readMode(orDefault(get.apply("read-mode"), "readindex")));
     }
 
     private static String orDefault(String v, String d) { return v == null ? d : v; }
+
+    private static boolean readMode(String m) {
+        return switch (m) {
+            case "readindex" -> true;
+            case "log" -> false;
+            default -> throw new IllegalArgumentException("--read-mode must be readindex or log");
+        };
+    }
 }

@@ -69,6 +69,33 @@ class ClusterProcessTest {
         }
     }
 
+    /** M7 (ADR 0016): GET is served by ReadIndex without a log entry; --read-mode log keeps the logged GET. */
+    @Test
+    void readIndexGetAddsNoLogEntryWhileLoggedModeDoes() throws Exception {
+        cluster = new LocalCluster(dir, 3);
+        String leader = cluster.awaitLeader(ELECTION);
+        try (QuorumClient c = cluster.client("ri")) {
+            Result.Written w = (Result.Written) committed(c.submit(new Put(c.nextId(), "config:flag", b("on"))));
+            long lastBefore = cluster.statuses().get(leader).getLastIndex();
+            for (int i = 0; i < 5; i++) {
+                Outcome o = c.submit(new Get(c.nextId(), "config:flag"));
+                assertEquals(new Result.Found(b("on"), w.version()), committed(o));
+                assertTrue(((Outcome.Committed) o).logIndex() >= w.version(), "served from state applied through the write");
+            }
+            assertEquals(new Result.Absent(), committed(c.submit(new Get(c.nextId(), "config:missing"))));
+            assertEquals(lastBefore, cluster.statuses().get(leader).getLastIndex(), "ReadIndex GETs appended nothing\n" + cluster.logs());
+        }
+        cluster.close();
+        cluster = new LocalCluster(Files.createDirectories(dir.resolve("logged")), 3, List.of("--read-mode", "log"));
+        String l2 = cluster.awaitLeader(ELECTION);
+        try (QuorumClient c = cluster.client("logged")) {
+            committed(c.submit(new Put(c.nextId(), "config:flag", b("on"))));
+            long lastBefore = cluster.statuses().get(l2).getLastIndex();
+            committed(c.submit(new Get(c.nextId(), "config:flag")));
+            assertEquals(lastBefore + 1, cluster.statuses().get(l2).getLastIndex(), "logged GET is a log entry");
+        }
+    }
+
     /** Guided experiment 2: with 1 of 3 nodes nothing commits; restoring a majority recovers. */
     @Test
     void noQuorumMeansNoSuccessfulCommitThenRecovers() throws Exception {

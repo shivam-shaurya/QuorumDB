@@ -2,6 +2,27 @@
 
 Measured results only. Each run records its environment, workload and raw per-trial JSON under `benchmarks/results/`. Failed trials and invalid runs are marked, not dropped. Test-suite wall times are not benchmarks.
 
+## Run 2026-12-20-m7 (M7, ReadIndex vs logged GET)
+Same machine, method and harness as the M6 run below. 3 nodes, 3 trials per scenario, 10 s windows. The logged baseline was measured **in this same session** with `--node-args "--read-mode log"`; compare within this run only. Logged GET at 16 clients measured 600 ops/s today against 792 in the M6 run, which shows the run-to-run variance on this laptop.
+Command: `ONLY='read-|mixed-' scripts/bench.sh m7`. Raw JSONL, `env.json` and `summary.md` are in `benchmarks/results/2026-12-20-m7/`. The filter also reran the M6 scenarios `read-3n-c16` and `mixed-3n-c16`, which use the new default (ReadIndex).
+
+| scenario | read mode | ops/s median (range) | p50 / p99 ms | mean write batch |
+|---|---|---|---|---|
+| read, 16 clients | ReadIndex | 23 597 (22 079–24 966) | 0.62 / 1.60 | n/a (no log writes) |
+| read, 16 clients | logged | 600 (587–644) | 25.1 / 42.1 | 3.1 |
+| read, 64 clients | ReadIndex | 48 592 (48 057–49 324) | 1.17 / 3.94 | n/a |
+| read, 64 clients | logged | 2 360 (2 083–2 413) | 26.2 / 44.1 | 11.0 |
+| mixed (50% GET / 40% PUT / 10% CAS), 16 clients | ReadIndex | 512 (504–546) | 31.1 / 48.1 | 1.7 |
+| mixed, 16 clients | logged | 641 (637–809) | 24.9 / 38.5 | 3.2 |
+
+All trials OK. 0 unknown, failed or rejected operations. Mixed runs verified every acknowledged unique-key write (2 020/2 020 ReadIndex, 2 753/2 753 logged), with 0 missing. Telemetry confirms the path: e.g. 282 594 `read_index_reads` and 0 fallbacks on the leader in one 16-client read trial, and 0 in logged mode.
+
+### What the numbers say
+- **Read-only: about 39× (16 clients) and 21× (64 clients) more throughput, p50 25 ms → 0.6 ms.** A ReadIndex read costs one heartbeat round on loopback and no fsync. The leader CPU is now the limit (about 4.2 cores at 16 clients), not the disk.
+- **Mixed got slower: 641 → 512 ops/s, p99 38 → 48 ms.** This regression is reported as measured. Likely cause (a hypothesis, not profiled): before, GETs joined the same group-commit batch as writes, so the mean batch was 3.2. Now each batch of reads forces an extra AppendEntries round to every follower. Under per-follower flow control (one message in flight, ADR 0009), a read has to wait for the in-flight write round to finish and then for one more round, and the extra sends split writes into smaller batches. That fits the numbers: mean batch 3.2 → 1.7, leader fsyncs per logged command 0.31 → 0.58.
+- Possible fixes, not done: allow empty heartbeats past the in-flight limit, or let a read ride the next write round instead of forcing its own. Either changes flow control and needs its own ADR and tests. `--read-mode log` is available for write-heavy mixed workloads.
+- The summary column formerly labelled `leader fsyncs/op` is fsyncs per **logged** command (preload included). The label is fixed in the script; for read-only ReadIndex runs it only reflects the 1 000-key preload.
+
 ## Run 2026-12-20-m6 (M6)
 
 **How to reproduce:** `scripts/bench.sh m6` (about 50 minutes on this machine). Raw data: [`benchmarks/results/2026-12-20-m6/`](../benchmarks/results/2026-12-20-m6/): one JSONL file per scenario, one line per trial, plus `env.json` and the generated `summary.md`.
@@ -68,7 +89,7 @@ Acknowledged writes verified: 59534/62314, missing 0, wrong value 0. Unknown-out
 ### What the numbers say
 - **Group commit (ADR 0015) is the measured optimization.** At 16 clients, 3 nodes: 300 → 686 ops/s (2.3×), p50 54 → 24 ms. At 64 clients: 335 → 2 697 ops/s (8×), p99 330 → 43 ms. With 1 client it changes nothing (93 vs 96 ops/s, within trial noise), as expected, because there is never more than one command to batch. Before group commit the leader did exactly one fsync per command (`leader fsyncs/op` = 1.000). After, it does 0.24 per command at 16 clients and 0.06 at 64.
 - **Replication cost:** with 1 client, one node commits in about 4.0 ms (one fsync), three nodes in about 10.8 ms. The leader fsyncs, then sends AppendEntries, the follower fsyncs and replies, and the leader then commits and applies. That is two sequential fsyncs plus loopback round trips. At 16 clients, 1 node gives 2 174 ops/s against 686 for 3 nodes.
-- **Logged reads are not cheap:** a GET is a log entry too (ADR 0006), so read-only at 16 clients reaches 792 ops/s, close to writes at 686. ReadIndex reads (M7, optional) would remove the fsync from reads.
+- **Logged reads are not cheap:** a GET is a log entry too (ADR 0006), so read-only at 16 clients reaches 792 ops/s, close to writes at 686. ReadIndex reads (M7, optional) would remove the fsync from reads. (M7 result: see the 2026-12-20-m7 run above.)
 - **Fsync dominates:** about 4 ms per `force` on this SSD. Leader CPU stayed at 25–45% of one core in the 3-node runs, so the CPU was not the limit.
 - **Failover:**
   - a new leader was observed a median of 781 ms after a leader SIGKILL (election timeout randomized over 10–20 ticks of 50 ms = 500–1 000 ms, plus a vote round and 5 ms status polling), with a worst case of 2.07 s, probably a split vote;
@@ -85,3 +106,4 @@ Acknowledged writes verified: 59534/62314, missing 0, wrong value 0. Unknown-out
 
 ## History
 - 2026-12-18 to 2026-12-20 (M0–M5): no benchmarks were run.
+- 2026-12-20 (M7): ReadIndex vs logged GET run `2026-12-20-m7`. Read-only throughput up about 21–39×; mixed workload regressed (641 → 512 ops/s), reported above. Summary column relabelled to "leader fsyncs per logged command".

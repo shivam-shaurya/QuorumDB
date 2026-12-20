@@ -16,6 +16,7 @@ Services store feature flags, configuration and counters that must survive crash
 - Three independent node processes with their own data directories, communicating over gRPC. A reply is sent only after the command is committed by a majority and applied. A timeout is reported as unknown, never as "not written".
 - Tests against real processes: killing the leader, losing the majority, restarting all nodes, concurrent CAS, and recorded client histories checked by a linearizability checker.
 - Snapshots and log compaction: each node periodically saves its whole state (values, versions and the dedup table) atomically and discards the log entries it covers. A follower that fell behind receives the snapshot in checksummed chunks (InstallSnapshot), then normal replication resumes. Restarts load the snapshot instead of replaying all history.
+- Linearizable reads without a log entry (ReadIndex, M7): the leader serves a GET only after a majority confirms it is still the leader and it has applied everything committed before the read. There are no clock-based leases. `--read-mode log` keeps the older logged GET.
 - A Raft core (elections, log replication, conflict repair, majority commit restricted to current-term entries, term and vote saved durably). It is tested by a seeded simulator that drops, duplicates, delays and reorders messages, partitions the network and crashes nodes, and checks Raft's safety properties after every step. A scripted version of the Raft paper's Figure 8 scenario is included. Since M3 the same core runs over the network in the node processes.
 
 ## Measured performance (one laptop, local JVMs, 2026-12-20)
@@ -26,6 +27,8 @@ Medians of 3 trials, 128-byte values, closed-loop clients, fsync before every ac
 | 1 client | 96 | 10.8 / 13.3 |
 | 16 clients, group commit off → on | 300 → 686 | 54.0 / 77.4 → 23.9 / 33.3 |
 | 64 clients, group commit off → on | 335 → 2 697 | 184.6 / 329.7 → 22.9 / 42.7 |
+
+Reads (M7, same machine, logged baseline measured in the same session): ReadIndex GET-only reaches 23 597 ops/s at 16 clients (p99 1.6 ms) against 600 for logged GETs, and 48 592 against 2 360 at 64 clients. A 50/50 read-write mix got **slower** with ReadIndex (512 vs 641 ops/s); the cause and options are in docs/BENCHMARKS.md.
 
 Failover: after a leader SIGKILL under load, the next write committed a median of 947 ms later (range 766–2 100 ms, 15 kills). 0 of 326 812 acknowledged writes read back were missing. These numbers come from one machine. They are not a production claim.
 
@@ -82,7 +85,7 @@ $Q --data-dir ./data/demo stats
 - **Ambiguity:** a timed-out or interrupted request may still take effect. Retrying with the same request id is safe and returns the original result.
 - **Evidence:** linearizability is supported by checked histories and fault tests, not by a formal proof. Process crashes are tested; **power loss is assumed, not tested**.
 - **Telemetry is per node:** each node reports its own view; an isolated node can report LEADER in an old term, and the console shows that as reported. Gateway metrics are what the gateway observed, not benchmarks.
-- **Capacity:** at most 100 000 distinct request ids (reads included) per cluster lifetime, then new requests are rejected (`DEDUP_LIMIT`); 100 000 keys. See [docs/SECURITY.md](docs/SECURITY.md).
+- **Capacity:** at most 100 000 distinct write request ids per cluster lifetime (ReadIndex GETs since M7 use none), then new requests are rejected (`DEDUP_LIMIT`); 100 000 keys. See [docs/SECURITY.md](docs/SECURITY.md).
 - **Not yet:** TLS, per-user auth (one shared admin token), real network fault injection (isolation is application-level), benchmarks, public hosting. Data must fit in RAM.
 
 ## License

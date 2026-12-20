@@ -9,7 +9,7 @@ env = json.loads((run / "env.json").read_text()) if (run / "env.json").exists() 
 print(f"# Benchmark summary: {run.name}\n")
 print("Environment: " + "; ".join(f"{k}={v}" for k, v in env.items() if v) + "\n")
 print("Medians across trials; latency in ms, nearest rank, committed operations only. 'trials' = OK/total.\n")
-print("| scenario | nodes | clients | workload | node args | trials | committed ops/s (median) | range | p50 | p95 | p99 | unknown | failed | rejected | leader fsyncs/op | mean batch | leader CPU % | acked writes verified | missing |")
+print("| scenario | nodes | clients | workload | node args | trials | committed ops/s (median) | range | p50 | p95 | p99 | unknown | failed | rejected | leader fsyncs per logged command | mean batch | leader CPU % | acked writes verified | missing |")
 print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 fail = []
 for p in sorted(run.glob("*.jsonl")):

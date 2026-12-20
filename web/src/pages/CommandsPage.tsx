@@ -44,7 +44,7 @@ export function CommandsPage() {
   return (
     <section>
       <h1>Commands</h1>
-      <p className="lede">Real commands against the cluster. Each one is committed by a majority and applied before it succeeds. GETs go through the log too, so a successful read is never stale.</p>
+      <p className="lede">Real commands against the cluster. Writes are committed by a majority and applied before they succeed. A GET is served only after a majority confirms the leader is still current and its state includes every earlier committed write (ReadIndex), so a successful read is never stale.</p>
       <div className="two">
         <form className="card form" onSubmit={submit}>
           <label>Operation

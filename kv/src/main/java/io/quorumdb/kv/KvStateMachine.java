@@ -78,6 +78,15 @@ public final class KvStateMachine {
         return result;
     }
 
+    /**
+     * Side-effect-free read of the current state (ReadIndex reads, M7): no dedup record, nothing logged.
+     * The caller guarantees linearizability by serving it only after the ReadIndex barrier (ADR 0016).
+     */
+    public Result read(String key) {
+        Entry cur = data.get(key);
+        return cur == null ? new Result.Absent() : new Result.Found(cur.value, cur.version);
+    }
+
     private Result execute(long index, Command.ClientCommand cc) {
         Entry cur = data.get(cc.key());
         return switch (cc) {

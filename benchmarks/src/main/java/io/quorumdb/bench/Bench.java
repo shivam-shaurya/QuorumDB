@@ -364,6 +364,8 @@ public final class Bench {
                 m.put("proposalBatches", s.getProposalBatches());
                 m.put("batchedCommands", s.getBatchedCommands());
                 m.put("maxBatch", s.getMaxBatch());
+                m.put("readIndexReads", s.getReadIndexReads());
+                m.put("readIndexFallbacks", s.getReadIndexFallbacks());
                 m.put("note", "storage counters are since this node process started");
             } catch (RuntimeException e) {
                 m.put("telemetryError", e.getMessage());

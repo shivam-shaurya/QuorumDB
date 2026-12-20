@@ -61,6 +61,11 @@
 | `rejectedByLimits` > 0 | The cluster hit `DEDUP_LIMIT` (100 000 request ids per cluster lifetime) or `KEY_LIMIT`. Shorten the run or lower `--verify-max`. |
 | Run benchmarks on a quiet machine | Other load (Docker builds, browsers) changes fsync and CPU numbers. Record it if it can't be avoided. |
 
+## Read mode (M7)
+- Default `QUORUMDB_READ_MODE=readindex`. Set `log` and restart the nodes to go back to logged GETs (for example to compare, or for write-heavy mixed workloads; see BENCHMARKS.md). No data migration is needed in either direction.
+- Telemetry `storage.readIndexReads` counts reads served by ReadIndex on that node; `readIndexFallbacks` counts GETs sent through the log because the leader had not yet committed its own-term entry (expected briefly after each election).
+- A GET answering UNAVAILABLE "read not confirmed by a majority" means the leader could not reach a majority within the request timeout. Check partitions and isolation switches. The read had no effect and can be retried.
+
 ## Console end-to-end tests (M6)
 `cd web && npx playwright install chromium` (once), start the cluster, then `QUORUMDB_ADMIN_TOKEN=... npm run e2e`. Without a token the experiment test is skipped. `DEMO=1` records a video per test under `web/test-results/`.
 

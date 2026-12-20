@@ -66,6 +66,11 @@ final class Simulation {
     private final Map<String, Long> lastCommitSeen = new HashMap<>();
     private final Deque<String> trace = new ArrayDeque<>();
     private int proposals;
+    // ReadIndex (M7): a confirmed read must reflect every index known committed when it was requested.
+    private record ReadReq(String node, long mustSee) {}
+    private final Map<Long, ReadReq> reads = new HashMap<>();
+    private long nextReadId = 1;
+    int readsRequested, readsConfirmed, readsFailed;
 
     Simulation(int n, long seed, Faults faults, RaftConfig config) {
         this.seed = seed;
@@ -176,6 +181,33 @@ final class Simulation {
         proposals += payloads.size();
     }
 
+    /** A ReadIndex read on node {@code id} (any role; followers answer NOT_LEADER). */
+    void requestRead(String id) {
+        RaftNode n = nodes.get(id);
+        if (n == null) return;
+        long mustSee = committed.keySet().stream().mapToLong(Long::longValue).max().orElse(0);
+        for (RaftNode x : nodes.values()) mustSee = Math.max(mustSee, x.commitIndex());
+        long rid = nextReadId++;
+        RaftNode.ReadStatus st = n.requestReadBatch(List.of(rid));
+        log("read " + rid + " on " + id + " (must see " + mustSee + ") -> " + st);
+        if (st == RaftNode.ReadStatus.ACCEPTED) { reads.put(rid, new ReadReq(id, mustSee)); readsRequested++; }
+        checkReads();
+    }
+
+    private void checkReads() {
+        for (var e : nodes.entrySet()) {
+            for (RaftNode.ReadResult r : e.getValue().drainReadResults()) {
+                ReadReq q = reads.remove(r.id());
+                if (q == null || !q.node().equals(e.getKey())) fail("read " + r.id() + " completed on the wrong node or twice");
+                if (!r.confirmed()) { readsFailed++; continue; }
+                if (r.readIndex() < q.mustSee()) fail("STALE READ " + r.id() + " on " + e.getKey() + ": readIndex " + r.readIndex() + " < committed " + q.mustSee());
+                if (e.getValue().lastApplied() < r.readIndex()) fail("read " + r.id() + " confirmed before applying through " + r.readIndex());
+                readsConfirmed++;
+                log("read " + r.id() + " confirmed on " + e.getKey() + " at " + r.readIndex());
+            }
+        }
+    }
+
     void step() {
         now++;
         for (String id : ids) { RaftNode n = nodes.get(id); if (n != null) n.tick(); }
@@ -188,6 +220,7 @@ final class Simulation {
         }
         for (RaftNode n : nodes.values()) maybeSnapshot(n);
         checkInvariants();
+        checkReads();
     }
 
     /** Manual mode: tick one node until it becomes a candidate (or leader). */

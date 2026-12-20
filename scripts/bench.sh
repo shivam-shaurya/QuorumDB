@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reproducible M6 benchmark matrix against real node JVMs on THIS machine (not Docker).
 # Writes raw JSONL per scenario + env.json to benchmarks/results/<YYYY-MM-DD>-<label>/, then a summary.md.
-# Takes ~50 minutes on the M6 reference machine. Uses temporary data dirs that are deleted after each successful trial.
+# Takes ~65 minutes on the M6 reference machine. Set ONLY="read-|mixed-" to run a subset by scenario-name regex. Uses temporary data dirs that are deleted after each successful trial.
 # Usage: scripts/bench.sh [label]     (env: TRIALS=3 WARMUP=3 DURATION=10)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,7 +26,7 @@ env = {"platform": platform.platform(), "machine": platform.machine(), "python":
 json.dump(env, open(sys.argv[1], "w"), indent=2)
 PY
 
-run() { local file=$1; shift; echo "== $file $*"; $B "$@" --trials "$TRIALS" --warmup "$WARMUP" --duration "$DURATION" --out "$OUT/$file.jsonl" 2>&1 | grep -v '^WARNING'; }
+run() { local file=$1; shift; [[ -n "${ONLY:-}" && ! "$file" =~ ${ONLY} ]] && return 0; echo "== $file $*"; $B "$@" --trials "$TRIALS" --warmup "$WARMUP" --duration "$DURATION" --out "$OUT/$file.jsonl" 2>&1 | grep -v '^WARNING'; }
 
 # A. group commit before/after, 3 nodes, write-only, concurrency sweep
 for c in 1 4 16 64; do
@@ -38,8 +38,14 @@ for c in 1 16 64; do run "write-1n-c$c" load --nodes 1 --clients "$c" --workload
 # C. logged-read cost and mixed workload (50% GET / 40% PUT / 10% CAS), 3 nodes
 run "read-3n-c16"  load --nodes 3 --clients 16 --workload read
 run "mixed-3n-c16" load --nodes 3 --clients 16 --workload mixed
+# E. (M7) ReadIndex reads vs logged reads (--read-mode log), 3 nodes
+for c in 16 64; do
+  run "read-3n-c$c-readindex" load --nodes 3 --clients "$c" --workload read --label readindex
+  run "read-3n-c$c-logged"    load --nodes 3 --clients "$c" --workload read --label logged --node-args "--read-mode log"
+done
+run "mixed-3n-c16-logged" load --nodes 3 --clients 16 --workload mixed --label logged --node-args "--read-mode log"
 # D. failover under load: SIGKILL the leader every 4 s, 5 times per trial
-echo "== failover"; $B failover --nodes 3 --clients 16 --kills 5 --kill-every 4 --warmup "$WARMUP" --trials "$TRIALS" --out "$OUT/failover-3n-c16.jsonl" 2>&1 | grep -v '^WARNING'
+[[ -z "${ONLY:-}" || "failover" =~ ${ONLY} ]] && echo "== failover" && $B failover --nodes 3 --clients 16 --kills 5 --kill-every 4 --warmup "$WARMUP" --trials "$TRIALS" --out "$OUT/failover-3n-c16.jsonl" 2>&1 | grep -v '^WARNING'
 
 python3 scripts/bench-summary.py "$OUT" > "$OUT/summary.md"
 echo "results: $OUT (summary.md)"

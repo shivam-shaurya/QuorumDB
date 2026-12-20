@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -66,6 +67,10 @@ public final class RaftNode {
     private final Map<String, Long> matchIndex = new HashMap<>();
     private final Map<String, Long> lastSentSeq = new HashMap<>();
     private final Set<String> inflight = new HashSet<>();
+    // ReadIndex (M7, ADR 0016): reads waiting for a post-request heartbeat majority and the apply barrier.
+    private final List<PendingRead> pendingReads = new ArrayList<>();
+    private final List<ReadResult> readResults = new ArrayList<>();
+    private long leaderNoopIndex = Long.MAX_VALUE; // first entry of our current leadership term
     private final Map<String, Long> snapshotSending = new HashMap<>(); // peer -> snapshot index being streamed
     private final Map<String, Long> snapshotOffset = new HashMap<>();  // peer -> next byte offset to send
     private long checksumIndex = -1, checksumValue; // CRC32C of our snapshot at checksumIndex, computed once
@@ -157,6 +162,57 @@ public final class RaftNode {
             for (String p : peers) if (!inflight.contains(p)) sendAppend(p);
             for (LogEntry e : entries) out.add(new ProposeResult.Accepted(e.index(), e.term()));
         });
+        return out;
+    }
+
+    /** ACCEPTED: pending until confirmed or failed (see drainReadResults). NOT_READY: no current-term commit yet. */
+    public enum ReadStatus { ACCEPTED, NOT_LEADER, NOT_READY }
+
+    /**
+     * Outcome of a ReadIndex read. confirmed = a majority acknowledged this leader after the read was requested
+     * and lastApplied >= readIndex, so the local state machine now reflects every entry committed before the
+     * request: serving it is linearizable. Not confirmed = leadership lost; the read had no effect.
+     */
+    public record ReadResult(long id, boolean confirmed, long readIndex) {}
+
+    private static final class PendingRead {
+        final long id, readIndex;
+        final Map<String, Long> requiredSeq = new HashMap<>();
+        final Set<String> acked = new HashSet<>();
+        PendingRead(long id, long readIndex) { this.id = id; this.readIndex = readIndex; }
+    }
+
+    /**
+     * ReadIndex (Raft dissertation §6.4), no clocks or leases: records readIndex = commitIndex and sends ONE
+     * heartbeat round to every peer for the whole batch. Each read needs, from a majority (self included), a
+     * same-term response to a message sent after the read was requested.
+     */
+    public ReadStatus requestReadBatch(List<Long> ids) {
+        ReadStatus[] out = new ReadStatus[1];
+        guard(() -> {
+            if (role != Role.LEADER) { out[0] = ReadStatus.NOT_LEADER; return; }
+            // Until our term's no-op commits, commitIndex may lag entries committed by earlier leaders.
+            if (commitIndex < leaderNoopIndex) { out[0] = ReadStatus.NOT_READY; return; }
+            out[0] = ReadStatus.ACCEPTED;
+            if (ids.isEmpty()) return;
+            List<PendingRead> batch = new ArrayList<>();
+            for (long rid : ids) {
+                PendingRead r = new PendingRead(rid, commitIndex);
+                for (String p : peers) r.requiredSeq.put(p, lastSentSeq.get(p) + 1);
+                batch.add(r);
+            }
+            pendingReads.addAll(batch);
+            for (String p : peers) sendAppend(p); // the confirming round (carries entries too, if any are due)
+            completeReads();
+        });
+        return out[0];
+    }
+
+    /** Confirmed and failed reads since the last call, in completion order. */
+    public List<ReadResult> drainReadResults() {
+        if (readResults.isEmpty()) return List.of();
+        List<ReadResult> out = List.copyOf(readResults);
+        readResults.clear();
         return out;
     }
 
@@ -253,7 +309,8 @@ public final class RaftNode {
             matchIndex.put(p, 0L);
         }
         // §5.4.2/§8: a current-term entry lets prior-term entries commit once it reaches a majority.
-        storage.append(List.of(new LogEntry(storage.lastIndex() + 1, currentTerm(), noopPayload)));
+        leaderNoopIndex = storage.lastIndex() + 1;
+        storage.append(List.of(new LogEntry(leaderNoopIndex, currentTerm(), noopPayload)));
         advanceLeaderCommit();
         for (String p : peers) sendAppend(p);
     }
@@ -261,6 +318,7 @@ public final class RaftNode {
     /** Adopts a higher term: persist (term, no vote) first, then become follower. */
     private void stepDown(long term) throws IOException {
         storage.saveHardState(term, Optional.empty());
+        if (role == Role.LEADER) failPendingReads();
         if (role != Role.FOLLOWER) resetElectionTimer();
         role = Role.FOLLOWER;
         leaderId = Optional.empty();
@@ -367,6 +425,7 @@ public final class RaftNode {
     private void handleAppendResponse(AppendEntriesResponse r) throws IOException {
         if (role != Role.LEADER || r.term() != currentTerm()) return; // stale term: ignore
         String p = r.from();
+        ackReads(p, r.seq()); // success or not: a same-term reply means p had not moved to a newer term
         boolean current = r.seq() == lastSentSeq.get(p);
         if (r.success()) {
             // Success facts are monotonic within a term, so even a late response is safe to absorb.
@@ -386,6 +445,7 @@ public final class RaftNode {
     private void handleSnapshotResponse(InstallSnapshotResponse r) throws IOException {
         if (role != Role.LEADER || r.term() != currentTerm()) return;
         String p = r.from();
+        ackReads(p, r.seq());
         boolean current = r.seq() == lastSentSeq.get(p);
         if (r.installed()) {
             // The follower's state covers lastIncludedIndex: committed entries, identical to ours.
@@ -475,6 +535,29 @@ public final class RaftNode {
             lastApplied++;
             applier.apply(e);
         }
+        if (role == Role.LEADER) completeReads();
+    }
+
+    private void ackReads(String p, long seq) {
+        if (pendingReads.isEmpty()) return;
+        for (PendingRead r : pendingReads) if (seq >= r.requiredSeq.get(p)) r.acked.add(p);
+        completeReads();
+    }
+
+    /** Confirmed = majority acknowledged after the request (self counts) AND applied through readIndex. */
+    private void completeReads() {
+        for (Iterator<PendingRead> it = pendingReads.iterator(); it.hasNext(); ) {
+            PendingRead r = it.next();
+            if (r.acked.size() + 1 >= quorum() && lastApplied >= r.readIndex) {
+                it.remove();
+                readResults.add(new ReadResult(r.id, true, r.readIndex));
+            }
+        }
+    }
+
+    private void failPendingReads() {
+        for (PendingRead r : pendingReads) readResults.add(new ReadResult(r.id, false, r.readIndex));
+        pendingReads.clear();
     }
 
     // ---------------------------------------------------------------- helpers

@@ -38,6 +38,9 @@ message StorageStats {
   uint64 proposal_batches = 22;
   uint64 batched_commands = 23;      // batched_commands / proposal_batches = mean batch size
   uint64 max_batch = 24;
+  // ReadIndex (M7): GETs served after quorum confirmation, and GETs that fell back to the log (leader not ready).
+  uint64 read_index_reads = 25;
+  uint64 read_index_fallbacks = 26;
 }
 
 message PeerProgress {

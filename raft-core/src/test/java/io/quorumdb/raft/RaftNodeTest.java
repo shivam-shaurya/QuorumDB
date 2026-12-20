@@ -276,6 +276,66 @@ class RaftNodeTest {
         assertEquals(0, storage.lastIndex(), "nothing appended");
     }
 
+    // ------------------------------------------------------------ ReadIndex (M7)
+
+    /** Leader of 3 whose term no-op (index 1) is committed via b's acknowledgement. */
+    RaftNode readyLeaderOf3() {
+        RaftNode n = leaderOf3();
+        n.handle(new AppendEntriesResponse("b", "a", storage.currentTerm(), true, 1, 1, 1));
+        assertEquals(1, n.commitIndex());
+        out.clear();
+        return n;
+    }
+
+    long lastSeqTo(String peer) {
+        return out.stream().filter(m -> m.to().equals(peer) && m instanceof AppendEntries).map(m -> ((AppendEntries) m).seq())
+                .reduce((a, b) -> b).orElseThrow();
+    }
+
+    @Test
+    void readIndexConfirmsOnlyAfterAMajorityAcksAMessageSentAfterTheRequest() {
+        RaftNode n = readyLeaderOf3();
+        long term = storage.currentTerm();
+        assertEquals(RaftNode.ReadStatus.ACCEPTED, n.requestReadBatch(List.of(7L, 8L)));
+        assertEquals(List.of(), n.drainReadResults(), "self alone is not a majority of 3");
+        assertEquals(2, sent(AppendEntries.class).size(), "one confirming round for the whole batch");
+        long seqB = lastSeqTo("b");
+        n.handle(new AppendEntriesResponse("b", "a", term, true, 1, 1, seqB - 1)); // reply to an OLDER message
+        assertEquals(List.of(), n.drainReadResults(), "a reply to a message sent before the read proves nothing");
+        n.handle(new AppendEntriesResponse("b", "a", term, false, 0, 0, seqB)); // log mismatch still confirms the term
+        assertEquals(List.of(new RaftNode.ReadResult(7, true, 1), new RaftNode.ReadResult(8, true, 1)), n.drainReadResults());
+        assertEquals(List.of(), n.drainReadResults(), "drained once");
+    }
+
+    @Test
+    void readIndexIsNotReadyUntilTheTermNoopCommitsAndRejectedOnFollowers() {
+        RaftNode leader = leaderOf3();
+        assertEquals(RaftNode.ReadStatus.NOT_READY, leader.requestReadBatch(List.of(1L)), "term no-op not yet committed");
+        storage = new MemoryRaftStorage();
+        RaftNode follower = node("x", "y", "z");
+        assertEquals(RaftNode.ReadStatus.NOT_LEADER, follower.requestReadBatch(List.of(1L)));
+    }
+
+    @Test
+    void pendingReadsFailWhenTheLeaderStepsDown() {
+        RaftNode n = readyLeaderOf3();
+        long term = storage.currentTerm();
+        n.requestReadBatch(List.of(5L));
+        n.handle(new AppendEntriesResponse("c", "a", term + 1, false, 0, 0, 99)); // a newer term exists
+        assertEquals(Role.FOLLOWER, n.role());
+        assertEquals(List.of(new RaftNode.ReadResult(5, false, 1)), n.drainReadResults());
+    }
+
+    @Test
+    void readIndexOnSingleNodeConfirmsImmediately() {
+        RaftNode n = node("solo");
+        ticks(n, CFG.electionTimeoutMaxTicks());
+        assertEquals(Role.LEADER, n.role());
+        n.propose("w".getBytes(UTF_8));
+        assertEquals(RaftNode.ReadStatus.ACCEPTED, n.requestReadBatch(List.of(1L)));
+        assertEquals(List.of(new RaftNode.ReadResult(1, true, 2)), n.drainReadResults());
+    }
+
     /**
      * Figure 8 trap: a term-2 entry replicated on a majority must NOT be committed by a term-4 leader
      * until an entry from term 4 is also on a majority.
