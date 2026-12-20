@@ -1,6 +1,6 @@
 # ADR 0013: Snapshots, log compaction and InstallSnapshot
 
-- Status: Accepted (2026-12-20, M4). Amends ADR 0008 (restart strategy) and completes the M4 part of ADR 0002.
+- Status: Accepted (2026-12-20, v0.4). Amends ADR 0008 (restart strategy) and completes the v0.4 part of ADR 0002.
 
 ## Context
 Without snapshots, the Raft log grows without bound and every restart replays all of it. A follower that falls behind also needs entries that, once compaction exists, no longer exist anywhere. The specification asks for:
@@ -65,9 +65,9 @@ Segments, multiple retained generations and a manifest become worthwhile when sn
 - **Keeping some log entries behind the snapshot:** avoids sending a whole snapshot to a slightly lagging follower. Not needed at the default interval of 10 000 entries.
 
 ## Consequences
-- Restart cost is the snapshot load plus the tail after it, not the whole history. This has not been measured yet (M6).
+- Restart cost is the snapshot load plus the tail after it, not the whole history. This has not been measured yet (v0.6).
 - The leader keeps its latest snapshot in memory to stream it, and the KV map is also in memory, so peak memory is about twice the dataset. Max snapshot size is 1 GiB.
 - Snapshotting stalls the event loop for serialization plus two fsyncs and two renames. If that stall approaches the election timeout (500–1000 ms with 50 ms ticks), followers start an election.
-- Disk format: M3 data directories (no SNAPSHOT, log base 0) open unchanged. A directory that has a SNAPSHOT cannot be read by M3 code, which would see a log starting after index 1 and fail closed.
+- Disk format: v0.3 data directories (no SNAPSHOT, log base 0) open unchanged. A directory that has a SNAPSHOT cannot be read by v0.3 code, which would see a log starting after index 1 and fail closed.
 - Wire format: `raft.proto` adds `InstallSnapshotMsg` and `InstallSnapshotResponseMsg`, and `kv.proto` adds `NodeStatus.snapshot_index`. Older peers would ignore the new message bodies as an unset oneof and reject them as an empty envelope. Mixed-version clusters are not supported.
 - A follower that receives a snapshot it cannot decode exits through the fail-closed path. Its previous on-disk state is untouched, because the restore happens before the save.

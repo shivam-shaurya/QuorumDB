@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * M4: DurableRaftStorage snapshot save and recovery at every crash point of the save sequence
+ * DurableRaftStorage snapshot save and recovery at every crash point of the save sequence
  * (1) publish SNAPSHOT (temp, force, rename, dir force) then (2) rewrite raft.log (same steps).
  */
 class SnapshotStorageTest {

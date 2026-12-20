@@ -1,9 +1,9 @@
 # ADR 0014: Gateway, real telemetry and a constrained fault lab without the Docker socket
 
-- Status: Accepted (2026-12-20, M5).
+- Status: Accepted (2026-12-20, v0.5).
 
 ## Context
-M5 asks for:
+v0.5 asks for:
 - a working developer console whose numbers come from the running cluster;
 - a REST gateway;
 - telemetry;
@@ -21,7 +21,7 @@ It also asks for:
 - automatic heal and restart;
 - reset.
 
-Two things in M4 blocked this:
+Two things in v0.4 blocked this:
 - the nodes exposed only `Status`;
 - the only way to kill a node was `docker compose kill`, a host-level action.
 
@@ -85,7 +85,7 @@ Two things in M4 blocked this:
 - The token is typed into the Experiments page and kept only in component state, not in storage.
 
 ## Deviations from the spec text, recorded rather than hidden
-- **No Prometheus or OpenTelemetry endpoint.** Telemetry is a purpose-built gRPC service plus gateway JSON. A `/metrics` exporter can be added in M6 if benchmarks need it.
+- **No Prometheus or OpenTelemetry endpoint.** Telemetry is a purpose-built gRPC service plus gateway JSON. A `/metrics` exporter can be added in v0.6 if benchmarks need it.
 - **No separate frontend container.** The gateway serves the static bundle, which leaves one less public surface.
 - **Experiment 3 isolation is application-level.** Real packet loss, asymmetric partitions and latency injection are not covered.
 - **Process kill, not container kill.** SIGKILL hits the node JVM. The container and its supervisor stay, which is also how the watchdog heals.

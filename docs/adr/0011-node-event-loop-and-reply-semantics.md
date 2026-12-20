@@ -1,6 +1,6 @@
 # ADR 0011 — Node event loop, client waiters and reply semantics
 
-- Status: Accepted (2026-12-19, M3)
+- Status: Accepted (2026-12-19, v0.3)
 
 ## Decision
 - **One owner thread per node** (`raft-loop-<id>`) owns `RaftNode`, `KvStateMachine` and the waiter table. gRPC threads validate input and `offer()` tasks into a bounded queue (10 000 entries). Ticks come from the loop's own `System.nanoTime` schedule, 50 ms by default, so elections take 0.5–1 s and heartbeats every 150 ms. After a long pause the loop skips missed ticks instead of bursting them.

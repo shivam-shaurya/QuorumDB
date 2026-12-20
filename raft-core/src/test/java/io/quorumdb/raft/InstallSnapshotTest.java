@@ -12,7 +12,7 @@ import java.util.Optional;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
-/** M4 single-node tests of InstallSnapshot handling, with messages injected by hand. */
+/** Single-node tests of InstallSnapshot handling, with messages injected by hand. */
 class InstallSnapshotTest {
     static final RaftConfig CFG = new RaftConfig(10, 20, 3, 64, 4); // 4-byte chunks
 

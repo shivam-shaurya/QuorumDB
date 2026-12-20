@@ -1,6 +1,6 @@
 # ADR 0009 — Replication flow control, batching and backtracking
 
-- Status: Accepted (2026-12-19, M2)
+- Status: Accepted (2026-12-19, v0.2)
 
 ## Decision
 - Each AppendEntries carries a per-follower `seq` that the follower echoes. `seq` is used **only for flow control**, never for safety:

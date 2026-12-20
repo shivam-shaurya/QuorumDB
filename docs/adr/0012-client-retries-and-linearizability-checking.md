@@ -1,6 +1,6 @@
 # ADR 0012 — Client retry policy and linearizability checking
 
-- Status: Accepted (2026-12-19, M3)
+- Status: Accepted (2026-12-19, v0.3)
 
 ## Client (`QuorumClient`)
 - One logical request keeps one `RequestId` across all retries. `nextId()` gives fresh ids; fresh reads use fresh ids.

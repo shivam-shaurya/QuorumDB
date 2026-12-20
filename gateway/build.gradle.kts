@@ -1,4 +1,4 @@
-// REST gateway, telemetry aggregation and constrained experiment runner (M5, ADR 0014). Not a consensus authority.
+// REST gateway, telemetry aggregation and constrained experiment runner (ADR 0014). Not a consensus authority.
 plugins { application }
 
 dependencies {

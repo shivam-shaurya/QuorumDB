@@ -36,7 +36,7 @@ message AppendEntriesResponseMsg {
   uint64 seq = 4;
 }
 
-// One snapshot chunk (M4). The follower accepts only the chunk at the offset it expects.
+// One snapshot chunk. The follower accepts only the chunk at the offset it expects.
 message InstallSnapshotMsg {
   uint64 last_included_index = 1;
   uint64 last_included_term = 2;

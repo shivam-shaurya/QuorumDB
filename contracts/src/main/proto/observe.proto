@@ -1,4 +1,4 @@
-// Read-only node telemetry (M5), served on each node's client port. Every value is the node's own
+// Read-only node telemetry, served on each node's client port. Every value is the node's own
 // view at observed_at_ms: not an authoritative cluster view.
 syntax = "proto3";
 package quorumdb.observe.v1;
@@ -34,11 +34,11 @@ message StorageStats {
   uint32 keys = 19;                  // in-memory KV map (materialized state, not disk)
   uint32 dedup_entries = 20;
   uint32 snapshot_every = 21;
-  // Group commit on this node while leader (M6): client commands proposed in one durable append.
+  // Group commit on this node while leader: client commands proposed in one durable append.
   uint64 proposal_batches = 22;
   uint64 batched_commands = 23;      // batched_commands / proposal_batches = mean batch size
   uint64 max_batch = 24;
-  // ReadIndex (M7): GETs served after quorum confirmation, and GETs that fell back to the log (leader not ready).
+  // ReadIndex: GETs served after quorum confirmation, and GETs that fell back to the log (leader not ready).
   uint64 read_index_reads = 25;
   uint64 read_index_fallbacks = 26;
 }

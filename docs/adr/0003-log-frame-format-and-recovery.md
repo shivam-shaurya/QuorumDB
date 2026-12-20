@@ -1,6 +1,6 @@
 # ADR 0003 — Log frame format and fail-closed recovery rule
 
-- Status: Accepted (2026-12-18, M1)
+- Status: Accepted (2026-12-18, v0.1)
 
 ## Frame (big-endian)
 `u32 magic "QDB1" | u8 version=1 | u32 payloadLen | i64 index | i64 term | u32 headerCrc32c | payload | u32 payloadCrc32c`
@@ -23,9 +23,9 @@ Everything else is fatal (`CorruptLogException`) and the file is left untouched:
 - `force(true)` rather than `force(false)`: Java only promises that `force(false)` flushes *content*. The file size is metadata that must be durable before appended records can be read back. An fdatasync-based optimization can be measured later.
 
 ## Trade-off accepted
-A power cut can tear a multi-sector record so that the header and trailer survive but middle bytes do not. That shows up as a payload checksum mismatch, which this rule treats as fatal. We prefer to fail closed and need an operator over risking truncation of a committed record. In a cluster (M3+), the affected node stays down and the other two keep a majority.
+A power cut can tear a multi-sector record so that the header and trailer survive but middle bytes do not. That shows up as a payload checksum mismatch, which this rule treats as fatal. We prefer to fail closed and need an operator over risking truncation of a committed record. In a cluster (v0.3+), the affected node stays down and the other two keep a majority.
 
 ## Assumptions (not verified on hardware)
 - A successful `force` means the data survives power loss. On macOS, plain `fsync` may not flush the drive cache (`F_FULLFSYNC`). We have not verified which call the JDK makes there.
 - Only process crashes are tested (SIGKILL). No power-cut testing has been done.
-- Single file, at most 2^31-1 entries in the in-memory offset index. Segmentation arrives with compaction in M4.
+- Single file, at most 2^31-1 entries in the in-memory offset index. Segmentation arrives with compaction in v0.4.

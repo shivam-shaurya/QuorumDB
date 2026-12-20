@@ -1,6 +1,6 @@
 # ADR 0010 — gRPC/Protobuf contracts, one-way peer delivery, pinned versions
 
-- Status: Accepted (2026-12-19, M3)
+- Status: Accepted (2026-12-19, v0.3)
 
 ## Decision
 - **Module `contracts`:** `raft.proto` (private peer protocol) and `kv.proto` (public client protocol v1), plus `KvProto`, the single place where KV domain types are mapped to and from the wire format. Generated code is excluded from `-Werror`.

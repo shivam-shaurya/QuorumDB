@@ -10,3 +10,6 @@ web/node_modules/
 web/dist/
 web/test-results/
 web/playwright-report/
+
+# IDE (Eclipse/VS Code Java) build output
+bin/

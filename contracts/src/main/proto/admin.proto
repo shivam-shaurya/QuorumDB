@@ -1,4 +1,4 @@
-// Private node fault switch (M5). Served on the admin port only when QUORUMDB_ADMIN_TOKEN is set;
+// Private node fault switch. Served on the admin port only when QUORUMDB_ADMIN_TOKEN is set;
 // every call needs "authorization: Bearer <token>". Never publish this port.
 syntax = "proto3";
 package quorumdb.admin.v1;

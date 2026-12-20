@@ -69,7 +69,7 @@ class ClusterProcessTest {
         }
     }
 
-    /** M7 (ADR 0016): GET is served by ReadIndex without a log entry; --read-mode log keeps the logged GET. */
+    /** ADR 0016: GET is served by ReadIndex without a log entry; --read-mode log keeps the logged GET. */
     @Test
     void readIndexGetAddsNoLogEntryWhileLoggedModeDoes() throws Exception {
         cluster = new LocalCluster(dir, 3);
@@ -149,7 +149,7 @@ class ClusterProcessTest {
     }
 
     /**
-     * M4 gate on real processes: a follower that was down while the others compacted their logs catches
+     * On real processes: a follower that was down while the others compacted their logs catches
      * up through InstallSnapshot; request dedup survives snapshots, the transfer and a full restart.
      */
     @Test

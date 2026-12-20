@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Reproducible M6 benchmark matrix against real node JVMs on THIS machine (not Docker).
+# Reproducible benchmark matrix against real node JVMs on THIS machine (not Docker).
 # Writes raw JSONL per scenario + env.json to benchmarks/results/<YYYY-MM-DD>-<label>/, then a summary.md.
-# Takes ~65 minutes on the M6 reference machine. Set ONLY="read-|mixed-" to run a subset by scenario-name regex. Uses temporary data dirs that are deleted after each successful trial.
+# Takes ~65 minutes on the reference machine. Set ONLY="read-|mixed-" to run a subset by scenario-name regex. Uses temporary data dirs that are deleted after each successful trial.
 # Usage: scripts/bench.sh [label]     (env: TRIALS=3 WARMUP=3 DURATION=10)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,7 +38,7 @@ for c in 1 16 64; do run "write-1n-c$c" load --nodes 1 --clients "$c" --workload
 # C. logged-read cost and mixed workload (50% GET / 40% PUT / 10% CAS), 3 nodes
 run "read-3n-c16"  load --nodes 3 --clients 16 --workload read
 run "mixed-3n-c16" load --nodes 3 --clients 16 --workload mixed
-# E. (M7) ReadIndex reads vs logged reads (--read-mode log), 3 nodes
+# E. ReadIndex reads vs logged reads (--read-mode log), 3 nodes
 for c in 16 64; do
   run "read-3n-c$c-readindex" load --nodes 3 --clients "$c" --workload read --label readindex
   run "read-3n-c$c-logged"    load --nodes 3 --clients "$c" --workload read --label logged --node-args "--read-mode log"

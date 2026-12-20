@@ -1,4 +1,4 @@
-// End-to-end load and failover benchmarks against real node processes (M6). Not part of the default test run.
+// End-to-end load and failover benchmarks against real node processes. Not part of the default test run.
 plugins { application }
 
 dependencies {

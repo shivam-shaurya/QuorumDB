@@ -10,7 +10,7 @@ import java.util.Optional;
  * Durable Raft state. Every mutating method must be durable when it returns: the node sends votes,
  * acknowledgements and replication messages only after these calls return.
  *
- * <p>Compaction (M4): entries up to {@link #snapshotIndex()} live only in the snapshot. The log holds
+ * <p>Compaction: entries up to {@link #snapshotIndex()} live only in the snapshot. The log holds
  * {@code snapshotIndex()+1 .. lastIndex()}; {@code termAt(snapshotIndex())} is the snapshot's term and
  * smaller indices throw.
  */

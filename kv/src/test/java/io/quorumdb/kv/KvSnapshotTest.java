@@ -9,7 +9,7 @@ import java.util.OptionalLong;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
-/** M4: state-machine snapshots must capture values, versions AND the dedup table. */
+/** state-machine snapshots must capture values, versions AND the dedup table. */
 class KvSnapshotTest {
     static Command.RequestId id(String c, long s) { return new Command.RequestId(c, s); }
 

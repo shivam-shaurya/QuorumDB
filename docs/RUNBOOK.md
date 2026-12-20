@@ -1,4 +1,4 @@
-# Runbook (M1 standalone; cluster sections below)
+# Runbook (standalone; cluster sections below)
 
 | Symptom on open | Meaning | Action |
 |---|---|---|
@@ -8,18 +8,18 @@
 | `CorruptLogException: checksum mismatch…` / `bad magic…` / `index gap…` | A complete record is damaged. It may be committed data. | **The file is left untouched.** Back up the directory. Automated repair is not provided. In a future cluster, replace the node by an explicit procedure, never by silent reinitialization. |
 | `Recovery[… truncatedTailBytes=N]` in `stats` with N > 0 | An interrupted final append was discarded (never acknowledged) | None. This is expected after a crash. |
 
-## Raft data directories (M2, used by tests; nodes arrive in M3)
+## Raft data directories (used by tests; nodes arrive in v0.3)
 | Symptom on open | Meaning | Action |
 |---|---|---|
 | `belongs to a different node or mode (IDENTITY mismatch)` | Wrong `--node-id` for this directory, or a standalone directory | Use the matching node id and directory. Never copy one node's data to another. |
-| `has log entries but no HARDSTATE` | The term/vote record is lost; the node could vote twice | Do not recreate HARDSTATE by hand. Treat the node as lost (a replacement procedure will be documented in M6). |
+| `has log entries but no HARDSTATE` | The term/vote record is lost; the node could vote twice | Do not recreate HARDSTATE by hand. Treat the node as lost (a replacement procedure will be documented in v0.6). |
 | `HARDSTATE term … < last log term` | Hard state was rolled back or restored inconsistently | As above. |
-| `has log entries or a snapshot but no HARDSTATE` (M4 wording) | As the HARDSTATE row above | As above. |
+| `has log entries or a snapshot but no HARDSTATE` (v0.4 wording) | As the HARDSTATE row above | As above. |
 | `log starts at N but snapshot covers only up to M` | `SNAPSHOT` is missing or older than the compacted log: entries before N exist nowhere on this node | Do not delete or edit files. Treat the node as lost (no automated replacement yet). |
 | `snapshot checksum mismatch` / `bad snapshot magic` / `truncated snapshot` | The SNAPSHOT file is damaged. Its log prefix was already compacted, so there is nothing to fall back to. | As above. The previous snapshot is not kept (one generation, ADR 0013). |
 | `SNAPSHOT.tmp` or `raft.log.tmp` present | Leftover of a crash during publication. The real file is the complete old or new version. | None. It is overwritten next time. |
 
-## Cluster (M3, Docker Compose)
+## Cluster (Docker Compose)
 | Task / symptom | Command / meaning |
 |---|---|
 | Start, or rebuild and start | `docker compose up -d --build` |
@@ -30,13 +30,13 @@
 | `peer nX RPC failed (...); re-resolving` in logs | Normal during peer restarts. If it repeats continuously for one peer, check DNS and the network. `INVALID_ARGUMENT: message addressed to …` means a stale address was used and is being re-resolved. |
 | A node is CANDIDATE with a rising term | It can't reach a majority (network or peers down). When it reconnects, its higher term forces one new election (no PreVote). |
 | Writes return UNKNOWN_OUTCOME / CLI exit 3 | No majority, or leadership changed. Restore nodes, then retry with the same `--client-id/--request-id`. |
-| Watch snapshots (M4) | Log lines `snapshot at N: … bytes … ms; log now … bytes` (taken locally) and `restored snapshot Snapshot[lastIndex=…]` (on start, or installed from the leader). `status` shows `snapshotIndex`. |
+| Watch snapshots (v0.4) | Log lines `snapshot at N: … bytes … ms; log now … bytes` (taken locally) and `restored snapshot Snapshot[lastIndex=…]` (on start, or installed from the leader). `status` shows `snapshotIndex`. |
 | Group commit off (comparison only) | `QUORUMDB_MAX_BATCH=1 docker compose up -d` |
-| Snapshot more often (demo) | `QUORUMDB_SNAPSHOT_EVERY=20 docker compose up -d` (Compose default 200 since M5; node default 10 000). Snapshotting stalls the node's event loop while it runs; keep the interval large for big datasets. |
+| Snapshot more often (demo) | `QUORUMDB_SNAPSHOT_EVERY=20 docker compose up -d` (Compose default 200 since v0.5; node default 10 000). Snapshotting stalls the node's event loop while it runs; keep the interval large for big datasets. |
 | Stop (data kept) | `docker compose down` |
 | **Destroy all data** | `docker compose down -v` (deletes volumes `quorumdb_n1-data`, `quorumdb_n2-data`, `quorumdb_n3-data`) |
 
-## Gateway, console and fault lab (M5)
+## Gateway, console and fault lab
 | Task / symptom | Command / meaning |
 |---|---|
 | Enable experiments | Put `QUORUMDB_ADMIN_TOKEN=$(openssl rand -hex 16)` in `.env` (git-ignored), then `docker compose up -d --build`. Nodes, supervisors and gateway must share the same token. |
@@ -51,7 +51,7 @@
 | `docker compose kill nX` | Still works, but kills the supervisor too; Compose restarts the container. |
 | Console numbers look stale | Every card shows "observed N ms ago". Telemetry is polled every 500 ms and the UI every 1–2 s. An unreachable node keeps its last values, marked stale. |
 
-## Benchmarks (M6)
+## Benchmarks
 | Task | Command / meaning |
 |---|---|
 | Full matrix (~50 min, local JVMs, not Docker) | `scripts/bench.sh <label>` → `benchmarks/results/<date>-<label>/` (raw JSONL per scenario, `env.json`, `summary.md`) |
@@ -61,12 +61,12 @@
 | `rejectedByLimits` > 0 | The cluster hit `DEDUP_LIMIT` (100 000 request ids per cluster lifetime) or `KEY_LIMIT`. Shorten the run or lower `--verify-max`. |
 | Run benchmarks on a quiet machine | Other load (Docker builds, browsers) changes fsync and CPU numbers. Record it if it can't be avoided. |
 
-## Read mode (M7)
+## Read mode
 - Default `QUORUMDB_READ_MODE=readindex`. Set `log` and restart the nodes to go back to logged GETs (for example to compare, or for write-heavy mixed workloads; see BENCHMARKS.md). No data migration is needed in either direction.
 - Telemetry `storage.readIndexReads` counts reads served by ReadIndex on that node; `readIndexFallbacks` counts GETs sent through the log because the leader had not yet committed its own-term entry (expected briefly after each election).
 - A GET answering UNAVAILABLE "read not confirmed by a majority" means the leader could not reach a majority within the request timeout. Check partitions and isolation switches. The read had no effect and can be retried.
 
-## Console end-to-end tests (M6)
+## Console end-to-end tests
 `cd web && npx playwright install chromium` (once), start the cluster, then `QUORUMDB_ADMIN_TOKEN=... npm run e2e`. Without a token the experiment test is skipped. `DEMO=1` records a video per test under `web/test-results/`.
 
 Never copy one node's volume to another node id, and never delete `HARDSTATE`. Both can break vote safety.

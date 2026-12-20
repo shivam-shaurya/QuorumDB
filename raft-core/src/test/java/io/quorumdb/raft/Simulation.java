@@ -66,7 +66,7 @@ final class Simulation {
     private final Map<String, Long> lastCommitSeen = new HashMap<>();
     private final Deque<String> trace = new ArrayDeque<>();
     private int proposals;
-    // ReadIndex (M7): a confirmed read must reflect every index known committed when it was requested.
+    // ReadIndex: a confirmed read must reflect every index known committed when it was requested.
     private record ReadReq(String node, long mustSee) {}
     private final Map<Long, ReadReq> reads = new HashMap<>();
     private long nextReadId = 1;

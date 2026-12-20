@@ -1,4 +1,4 @@
-# QuorumDB local deployment (M5; hardened in M6): three node containers (own named volume each), one gateway with the
+# QuorumDB local deployment: three node containers (own named volume each), one gateway with the
 # web console. Published ports are bound to 127.0.0.1 only. Peer (7101), admin (7201) and supervisor
 # (7301) ports stay on the compose network. Experiments are enabled only when QUORUMDB_ADMIN_TOKEN is set
 # (see .env.example); without it the cluster, commands and telemetry still work.

@@ -1,6 +1,6 @@
 # API
 
-## REST API v1 (M5, gateway, `http://127.0.0.1:8080`)
+## REST API v1 (gateway, `http://127.0.0.1:8080`)
 JSON over HTTP, same origin as the web console. Read endpoints need no auth. Experiment endpoints need `Authorization: Bearer $QUORUMDB_ADMIN_TOKEN` and are disabled (403) when the gateway has no token.
 
 | Method and path | Returns |
@@ -41,21 +41,21 @@ curl -s -X POST 127.0.0.1:8080/api/v1/demo/scenarios/leader-failover -H "Authori
 
 Scenario ids: `leader-failover`, `majority-loss`, `isolated-leader`, `snapshot-catch-up`, `concurrent-cas`, `full-restart`. They use keys prefixed `lab:<runId>:` only.
 
-## Node observation API (M5), `observe.proto`, client port 7001
+## Node observation API, `observe.proto`, client port 7001
 `quorumdb.observe.v1.Observe`, read-only, no auth (same exposure as `Kv`):
-- `Telemetry(after_event_seq) → NodeTelemetry`: `status`, `boot_id` (new per process), `started_at_ms`, `observed_at_ms`, `storage` (`StorageStats`; since M6 also `proposal_batches`, `batched_commands`, `max_batch` for group commit; since M7 `read_index_reads`, `read_index_fallbacks`), `progress` (leader's per-peer match/next), `events` with seq > `after_event_seq` (ring of 500; seq restarts with the process), `isolated`.
+- `Telemetry(after_event_seq) → NodeTelemetry`: `status`, `boot_id` (new per process), `started_at_ms`, `observed_at_ms`, `storage` (`StorageStats`; since v0.6 also `proposal_batches`, `batched_commands`, `max_batch` for group commit; since v0.7 `read_index_reads`, `read_index_fallbacks`), `progress` (leader's per-peer match/next), `events` with seq > `after_event_seq` (ring of 500; seq restarts with the process), `isolated`.
 - `Log(from_index, limit ≤ 200, default 50) → LogSlice`: first available index, last/commit/applied/snapshot indices and entries `{index, term, type, key, client_id, sequence, value_bytes}`. Values are never returned.
 
-## Node admin API (M5, private), `admin.proto`, admin port 7201
+## Node admin API (private), `admin.proto`, admin port 7201
 `quorumdb.admin.v1.NodeAdmin.SetIsolation(isolated, ttl_seconds 1..300) → IsolationReply`. Needs metadata `authorization: Bearer <token>`. Started only when the node has `QUORUMDB_ADMIN_TOKEN` (≥ 16 chars). While isolated, the node drops outgoing peer messages and rejects incoming ones (application-level partition); it heals itself when the TTL expires.
 
-## Supervisor HTTP (M5, private), port 7301 in each node container
+## Supervisor HTTP (private), port 7301 in each node container
 - `GET /health` → `{state, running, pid, restarts, lastExitCode, downForMs}`.
 - `POST /v1/kill` (SIGKILL the node process) and `POST /v1/start`: both need `Authorization: Bearer <token>`. They return 403 if no token is configured and 401 if it is wrong.
 - Watchdog: a node that exits by itself is restarted after 1 s; one stopped by an operator is started again after `QUORUMDB_MAX_DOWN_SECONDS` (default 120).
 
 
-## gRPC client API v1 (M3), `contracts/src/main/proto/kv.proto`
+## gRPC client API v1, `contracts/src/main/proto/kv.proto`
 Service `quorumdb.kv.v1.Kv` on each node's client port (default 7001). Plaintext, no authentication (local or private network only).
 
 `Submit(CommandRequest) → CommandReply`
@@ -71,11 +71,11 @@ Service `quorumdb.kv.v1.Kv` on each node's client port (default 7001). Plaintext
 | `INVALID_ARGUMENT` | Validation failed (key, value or id limits; missing or contradictory fields; uint64 above 2^63-1) | no | fix the request |
 
 - `result` variants inside `OK` are committed results: `written{version}`, `found{value,version}`, `absent`, `deleted{previous_version}`, `cas_mismatch{absent | version}`, `request_conflict` (same id, different payload), `rejected{reason}`. A CAS mismatch is a definitive committed result, not an error.
-- GET (M7, ADR 0016): by default a **ReadIndex** read. The leader confirms with a majority, via a heartbeat sent after the request, that it is still leader, waits until it has applied everything committed before the request, then answers from its state. No log entry and no dedup record are created. `log_index` is the applied index the answer reflects. A retry with the same request id may return a newer value (still linearizable). A read that fails returns NOT_LEADER (leadership lost) or UNAVAILABLE (not confirmed within the timeout); both mean no effect. With `--read-mode log`, or while a new leader has not committed its first entry, GET is a logged command as before (ADR 0006): one replication round, a dedup record, and `log_index` = its own entry.
+- GET (v0.7, ADR 0016): by default a **ReadIndex** read. The leader confirms with a majority, via a heartbeat sent after the request, that it is still leader, waits until it has applied everything committed before the request, then answers from its state. No log entry and no dedup record are created. `log_index` is the applied index the answer reflects. A retry with the same request id may return a newer value (still linearizable). A read that fails returns NOT_LEADER (leadership lost) or UNAVAILABLE (not confirmed within the timeout); both mean no effect. With `--read-mode log`, or while a new leader has not committed its first entry, GET is a logged command as before (ADR 0006): one replication round, a dedup record, and `log_index` = its own entry.
 
-`Status(StatusRequest) → NodeStatus`: the node's own `role`, `term`, `leader_hint`, `last_index`, `commit_index`, `last_applied`, `pending_requests` and (M4) `snapshot_index` (0 = no snapshot; log entries at or below it are compacted away). This is not an authoritative view of the cluster, and an isolated node may report LEADER in an old term.
+`Status(StatusRequest) → NodeStatus`: the node's own `role`, `term`, `leader_hint`, `last_index`, `commit_index`, `last_applied`, `pending_requests` and (v0.4) `snapshot_index` (0 = no snapshot; log entries at or below it are compacted away). This is not an authoritative view of the cluster, and an isolated node may report LEADER in an old term.
 
-HTTP mapping used by the gateway: see "REST API v1" below (implemented in M5).
+HTTP mapping used by the gateway: see "REST API v1" below (implemented in v0.5).
 
 ## Java client (`QuorumClient`) and CLI (`quorumdb`)
 - `submit(cmd)` returns `Committed(result, logIndex, node)`, `Unknown(reason)` or `Failed(reason)` (ADR 0012). Default deadline 10 s overall, 3 s per attempt.
@@ -84,23 +84,23 @@ HTTP mapping used by the gateway: see "REST API v1" below (implemented in M5).
 ## Peer API (private), `raft.proto`
 `quorumdb.raft.v1.RaftPeer.Deliver(Envelope) → Ack` on the peer port (default 7101). Every Raft message, including responses, is one Deliver call. `Ack` = enqueued. An envelope addressed to another node id is rejected with INVALID_ARGUMENT. Never expose this port publicly.
 
-Envelope bodies: `request_vote`, `request_vote_response`, `append_entries`, `append_entries_response`, and since M4 (ADR 0013):
+Envelope bodies: `request_vote`, `request_vote_response`, `append_entries`, `append_entries_response`, and since v0.4 (ADR 0013):
 - `install_snapshot{last_included_index, last_included_term, offset, data, done, seq, checksum}`: one chunk (≤ 512 KiB) of the leader's snapshot. `checksum` is the CRC32C of the whole snapshot, the same on every chunk. The follower accepts only the chunk at the offset it expects. On `done` it verifies the checksum, restores, persists and only then replies installed.
 - `install_snapshot_response{last_included_index, next_offset, installed, seq}`: `installed` means the follower's state now covers `last_included_index` (installed now, or already committed). Otherwise `next_offset` is where the leader should resume.
 
 Node flags:
-- (M4) `--snapshot-every N` / `QUORUMDB_SNAPSHOT_EVERY` (default 10 000 applied entries).
-- (M7) `--read-mode readindex|log` / `QUORUMDB_READ_MODE` (default `readindex`). There is no lease mode; reads never depend on clocks.
-- (M6) `--max-batch N` / `QUORUMDB_MAX_BATCH` (1..256, default 256): the most client commands the leader appends with one durable write (group commit, ADR 0015). `1` = one fsync per command (the pre-M6 behaviour).
+- (v0.4) `--snapshot-every N` / `QUORUMDB_SNAPSHOT_EVERY` (default 10 000 applied entries).
+- (v0.7) `--read-mode readindex|log` / `QUORUMDB_READ_MODE` (default `readindex`). There is no lease mode; reads never depend on clocks.
+- (v0.6) `--max-batch N` / `QUORUMDB_MAX_BATCH` (1..256, default 256): the most client commands the leader appends with one durable write (group commit, ADR 0015). `1` = one fsync per command (the pre-v0.6 behaviour).
 
-# Standalone Java API and CLI (M1)
+# Standalone Java API and CLI
 
-## Raft peer messages (M2, in-process Java records; wire format since M3; snapshot messages M4)
+## Raft peer messages (in-process Java records; wire format since v0.3; snapshot messages v0.4)
 `io.quorumdb.raft.Message`:
 - `RequestVote(term, lastLogIndex, lastLogTerm)` and `RequestVoteResponse(term, granted)`.
 - `AppendEntries(term, prevLogIndex, prevLogTerm, entries, leaderCommit, seq)`. Validation rejects non-contiguous entries and entry terms above the message term.
 - `AppendEntriesResponse(term, success, matchIndex, lastLogIndex, seq)`. `matchIndex` is the prefix this request proved; `lastLogIndex` is a backtracking hint; `seq` is used for flow control only.
-- `InstallSnapshot(term, lastIncludedIndex, lastIncludedTerm, offset, data, done, checksum, seq)` and `InstallSnapshotResponse(term, lastIncludedIndex, nextOffset, installed, seq)` (M4).
+- `InstallSnapshot(term, lastIncludedIndex, lastIncludedTerm, offset, data, done, checksum, seq)` and `InstallSnapshotResponse(term, lastIncludedIndex, nextOffset, installed, seq)` (v0.4).
 - `RaftNode.takeSnapshot(image)` saves the state-machine image at `lastApplied()` and compacts the log. `Applier.restore(snapshot)` replaces the state machine with an image (on start and on install).
 
 `RaftNode.propose(bytes)` returns `Accepted(index, term)`, meaning durably appended on the leader but **not committed**, or `NotLeader(leaderHint, term)`, meaning definitively not appended. Committed entries are delivered through `Applier`, in order, exactly once per runtime.

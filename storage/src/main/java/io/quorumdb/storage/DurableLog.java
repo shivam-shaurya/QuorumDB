@@ -33,7 +33,7 @@ import java.util.zip.CRC32C;
  * or a decreasing term is fatal ({@link CorruptLogException}); it is never truncated, because it may be
  * a committed entry.
  *
- * <p>Compaction (M4): the log may start after index 1. Its <em>base</em> is the index just before the
+ * <p>Compaction: the log may start after index 1. Its <em>base</em> is the index just before the
  * first entry (0 for an uncompacted log). A non-empty file's base comes from its first frame; an empty
  * file's base is supplied by the owner (the snapshot index). {@link #compactTo} rewrites the file
  * atomically, so a crash leaves either the old or the new file, never a mix.

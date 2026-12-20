@@ -33,7 +33,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** M5: a single-node cluster under a real Supervisor process; telemetry and the admin fault switch. */
+/** a single-node cluster under a real Supervisor process; telemetry and the admin fault switch. */
 class SupervisorAndTelemetryTest {
     static final String TOKEN = "test-token-0123456789";
     @TempDir Path dir;

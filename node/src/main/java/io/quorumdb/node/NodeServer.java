@@ -91,7 +91,7 @@ public final class NodeServer implements AutoCloseable {
     private record PendingProposal(byte[] payload, StreamObserver<CommandReply> observer) {}
     static final int MAX_TASKS_PER_ITERATION = 256;
     private long batches, batchedCommands, maxBatch; // loop-owned group-commit counters (telemetry)
-    /** Loop-owned ReadIndex state (M7): GETs collected this iteration, and reads awaiting confirmation. */
+    /** Loop-owned ReadIndex state: GETs collected this iteration, and reads awaiting confirmation. */
     private record PendingGet(Command.Get get, byte[] payload, StreamObserver<CommandReply> observer) {}
     private record ReadWaiter(Command.Get get, StreamObserver<CommandReply> observer, long deadlineNanos) {}
     private final List<PendingGet> pendingGets = new ArrayList<>();
@@ -105,13 +105,13 @@ public final class NodeServer implements AutoCloseable {
     private Server clientServer;
     private Server peerServer;
     private Server adminServer;
-    // Telemetry (M5). events/started/lastTruncations/snapshotsInstalled are loop-owned.
+    // Telemetry. events/started/lastTruncations/snapshotsInstalled are loop-owned.
     private final NodeEvents events = new NodeEvents();
     private final String bootId = java.util.UUID.randomUUID().toString();
     private final long startedAtMs = System.currentTimeMillis();
     private boolean started;
     private long lastTruncations, snapshotsInstalled;
-    // Fault switch (M5): peer RPCs are dropped while System.nanoTime() < isolatedUntilNanos.
+    // Fault switch: peer RPCs are dropped while System.nanoTime() < isolatedUntilNanos.
     private volatile long isolatedUntilNanos = System.nanoTime();
     private boolean lastIsolated;
     static final int MAX_ISOLATION_SECONDS = 300;
@@ -303,7 +303,7 @@ public final class NodeServer implements AutoCloseable {
     }
 
     /**
-     * Group commit (M6): every command collected in this loop iteration is appended with one durable write
+     * Group commit: every command collected in this loop iteration is appended with one durable write
      * (one fsync) and replicated together. Nothing is acknowledged here; replies still wait for commit+apply.
      */
     private void flushProposals() {

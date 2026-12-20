@@ -13,7 +13,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** M4: DurableLog compaction (base index) and the SNAPSHOT file. */
+/** DurableLog compaction (base index) and the SNAPSHOT file. */
 class LogCompactionTest {
     @TempDir Path dir;
 

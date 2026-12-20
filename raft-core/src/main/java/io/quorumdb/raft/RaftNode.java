@@ -26,8 +26,8 @@ import java.util.zip.CRC32C;
 
 /**
  * One Raft server (extended paper, Figure 2). Deterministic and single-threaded: the owner calls
- * {@link #tick()}, {@link #handle(Message)} and {@link #propose(byte[])} from one thread (the event loop
- * in M3; the simulator in tests). Not thread-safe by design: all consensus state has one owner.
+ * {@link #tick()}, {@link #handle(Message)} and {@link #propose(byte[])} from one thread (the node event
+ * loop in production; the simulator in tests). Not thread-safe by design: all consensus state has one owner.
  *
  * <p>Durability barrier: every storage call is durable on return and happens before any message that
  * depends on it is handed to the Transport (vote grant after vote persisted; AppendEntries success after
@@ -35,7 +35,7 @@ import java.util.zip.CRC32C;
  *
  * <p>Storage failure: an IOException poisons the node (fail closed); every later call throws.
  *
- * <p>Snapshots (M4, ADR 0013): the owner calls {@link #takeSnapshot} with the state-machine image at
+ * <p>Snapshots (ADR 0013): the owner calls {@link #takeSnapshot} with the state-machine image at
  * {@link #lastApplied()}; the log prefix it covers is discarded. A follower whose next needed entry is
  * compacted receives the snapshot via chunked InstallSnapshot. Invariant: snapshotIndex <= lastApplied
  * <= commitIndex, so only committed state is ever in a snapshot.
@@ -67,7 +67,7 @@ public final class RaftNode {
     private final Map<String, Long> matchIndex = new HashMap<>();
     private final Map<String, Long> lastSentSeq = new HashMap<>();
     private final Set<String> inflight = new HashSet<>();
-    // ReadIndex (M7, ADR 0016): reads waiting for a post-request heartbeat majority and the apply barrier.
+    // ReadIndex (ADR 0016): reads waiting for a post-request heartbeat majority and the apply barrier.
     private final List<PendingRead> pendingReads = new ArrayList<>();
     private final List<ReadResult> readResults = new ArrayList<>();
     private long leaderNoopIndex = Long.MAX_VALUE; // first entry of our current leadership term

@@ -1,9 +1,9 @@
 # ADR 0016: ReadIndex reads
 
-- Status: Accepted (2026-12-20, M7). Supersedes ADR 0006 (logged GET) as the default read path. The logged GET remains available with `--read-mode log` and is used automatically while a new leader is not yet ready.
+- Status: Accepted (2026-12-20, v0.7). Supersedes ADR 0006 (logged GET) as the default read path. The logged GET remains available with `--read-mode log` and is used automatically while a new leader is not yet ready.
 
 ## Context
-Since M1, every GET has been a log command: appended, replicated, fsynced by a majority, applied, and stored in the dedup table. That gave a simple, verifiable linearization point, but the M6 benchmarks showed what it costs:
+Since v0.1, every GET has been a log command: appended, replicated, fsynced by a majority, applied, and stored in the dedup table. That gave a simple, verifiable linearization point, but the v0.6 benchmarks showed what it costs:
 - GET-only throughput (792 ops/s at 16 clients) was barely above writes (686), because each read paid a durable append on a majority;
 - every read used up one of the 100 000 lifetime dedup slots.
 

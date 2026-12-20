@@ -1,9 +1,9 @@
 # ADR 0015: Leader group commit (natural batching)
 
-- Status: Accepted (2026-12-20, M6). Refines ADR 0011 (event loop) and the "one fsync per command" limitation recorded since M1.
+- Status: Accepted (2026-12-20, v0.6). Refines ADR 0011 (event loop) and the "one fsync per command" limitation recorded since v0.1.
 
 ## Context
-The first M6 benchmark (`quorumdb-bench`, real node JVMs) showed one durable append per client command on the leader:
+The first v0.6 benchmark (`quorumdb-bench`, real node JVMs) showed one durable append per client command on the leader:
 - `logAppends == fsyncs == committed commands`, each `FileChannel.force` taking about 3.7–4 ms on the test Mac;
 - throughput stopped at about 230–260 committed ops/s for 16 or 64 clients, and for 1 or 3 nodes alike. The leader's serial fsync, not replication, was the bottleneck.
 

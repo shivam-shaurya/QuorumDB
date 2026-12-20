@@ -26,7 +26,7 @@ import java.util.Random;
 import java.util.stream.Stream;
 
 /**
- * End-to-end benchmark against real node JVMs on this machine (M6). Closed loop: each client thread sends
+ * End-to-end benchmark against real node JVMs on this machine. Closed loop: each client thread sends
  * one command, waits for the outcome, sends the next. A fresh cluster with empty data directories is
  * started for every trial.
  *

@@ -55,9 +55,9 @@ public record NodeConfig(String id, Path dataDir, int clientPort, int peerPort, 
                 Integer.parseInt(orDefault(get.apply("admin-port"), "7201")),
                 // Environment only: a flag would be visible to every local user in the process list.
                 java.util.Optional.ofNullable(env.get("QUORUMDB_ADMIN_TOKEN")).filter(t -> !t.isBlank()),
-                // Group commit (M6): max client commands per durable append; 1 = the pre-M6 one-fsync-per-command behaviour.
+                // Group commit: max client commands per durable append; 1 = one fsync per command, no batching.
                 Integer.parseInt(orDefault(get.apply("max-batch"), "256")),
-                // GET path (M7, ADR 0016): readindex = quorum-confirmed read without a log entry; log = logged GET (M1-M6).
+                // GET path (ADR 0016): readindex = quorum-confirmed read without a log entry; log = logged GET (ADR 0006).
                 readMode(orDefault(get.apply("read-mode"), "readindex")));
     }
 

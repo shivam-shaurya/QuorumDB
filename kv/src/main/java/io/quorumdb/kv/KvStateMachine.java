@@ -79,7 +79,7 @@ public final class KvStateMachine {
     }
 
     /**
-     * Side-effect-free read of the current state (ReadIndex reads, M7): no dedup record, nothing logged.
+     * Side-effect-free read of the current state (ReadIndex reads): no dedup record, nothing logged.
      * The caller guarantees linearizability by serving it only after the ReadIndex barrier (ADR 0016).
      */
     public Result read(String key) {
@@ -113,7 +113,7 @@ public final class KvStateMachine {
         return new Result.Written(index);
     }
 
-    // ---------------------------------------------------------------- snapshots (M4)
+    // ---------------------------------------------------------------- snapshots
 
     /**
      * Canonical image of the whole state: keys, values, versions, the dedup table (with stored results)

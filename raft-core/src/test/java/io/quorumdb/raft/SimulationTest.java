@@ -43,7 +43,7 @@ class SimulationTest {
     /**
      * Messages delayed up to 40 ticks (longer than an election plus a commit), as after a process pause or a
      * congested link: a reply to an old heartbeat can arrive after a newer leader committed writes. ReadIndex
-     * must not count such a reply as confirming a later read (M7).
+     * must not count such a reply as confirming a later read.
      */
     @ParameterizedTest(name = "seed {0}")
     @MethodSource("longDelaySeeds")
@@ -127,7 +127,7 @@ class SimulationTest {
         sim.checkLogMatching();
     }
 
-    // ------------------------------------------------------------ snapshots (M4)
+    // ------------------------------------------------------------ snapshots
 
     /** A follower that missed compacted entries catches up through a multi-chunk InstallSnapshot. */
     @Test

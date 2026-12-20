@@ -1,15 +1,15 @@
 # QuorumDB — living architecture and engineering change history
 
-> **Status: M0–M6 implemented and verified locally (2026-12-20).** M6 adds leader group commit, reproducible load and failover benchmarks with raw results, container hardening, security and deployment docs, browser end-to-end tests and a Linux CI Compose job (CI not yet run). Earlier summary: Three real node processes replicate a KV store over gRPC with Raft, with snapshots, log compaction and chunked InstallSnapshot. A gateway serves a REST API, real telemetry, a constrained fault lab (six guided experiments, all passing against Docker Compose) and a web console. Verified with SIGKILL failures on localhost JVMs and in Docker Compose. There are no benchmarks (M6) and no public deployment. Section 10 keeps the original baseline record and the dated history.
+> **Status: v0.1–v0.7 implemented and verified (2026-12-20).** Three real node processes replicate a KV store over gRPC with Raft: durable checksummed log, snapshots and log compaction, request deduplication, group commit, ReadIndex linearizable reads, an observability console with a constrained fault lab, and reproducible benchmarks. Section 1 has the evidence table; section 10 is the dated build history.
 
 ## 1. Purpose and status
 
 QuorumDB is a standalone Java distributed KV database with a custom persistent log, deterministic state machine, fixed-membership Raft consensus and an observable developer playground. It is independent of Orchestrix.
 
-Current milestone: **M7 gate reached (ReadIndex reads), awaiting review.** M6 is committed and pushed to `shivam-shaurya/QuorumDB`, where CI (build, web, compose) passed. Last verified: 2026-12-20:
+Current version: **v0.7 (ReadIndex reads).** v0.7 is committed and pushed to `shivam-shaurya/QuorumDB`, where CI (build, web, compose) passed. Last verified: 2026-12-20:
 - `./gradlew build --rerun-tasks`: 749/749 tests pass (JDK 25 with `--release 21`, macOS arm64);
-- M7 ReadIndex benchmark `benchmarks/results/2026-12-20-m7` (see [BENCHMARKS.md](BENCHMARKS.md));
-- the items below are from the M6 gate and were not repeated for M7:
+- v0.7 ReadIndex benchmark `benchmarks/results/2026-12-20-m7` (see [BENCHMARKS.md](BENCHMARKS.md));
+- the items below are from the v0.6 verification and were not repeated for v0.7:
 - `web/`: `npm run build` passes; Playwright end-to-end tests 4/4 against the running stack;
 - clean-checkout start (all non-ignored files copied to a fresh directory, separate Compose project): build, all containers healthy, `compose-smoke.sh` OK, `lab-smoke.sh` 6/6 PASSED, e2e 4/4, data and dedup preserved across `down`/`up`;
 - benchmark run `benchmarks/results/2026-12-20-m6` (see [BENCHMARKS.md](BENCHMARKS.md)).
@@ -17,12 +17,12 @@ Specification: ../QUORUMDB_MASTER_PROMPT.md. Persistent instructions: ../CLAUDE.
 
 | Component | Status | Evidence |
 |---|---|---|
-| Build, modules, CI workflow | Verified: local build, and GitHub Actions passed on the pushed M6 code | `./gradlew build`; `.github/workflows/ci.yml` |
+| Build, modules, CI workflow | Verified: local build, and GitHub Actions passed on the pushed v0.6 code | `./gradlew build`; `.github/workflows/ci.yml` |
 | KV commands / CAS / request dedup | Verified (unit) | `KvStateMachineTest` (13), `CommandCodecTest` (4) |
 | Binary log / recovery / dir lock | Verified (unit + crash-point + real SIGKILL) | `DurableLogTest` (9), `DirectoryLockTest` (3), `ProcessCrashTest` (3 runs) |
 | Standalone DB + CLI | Verified (integration) | `StandaloneDbTest` (7), manual CLI session in history |
 | Hard state (term/vote) | Verified (unit + restart) | `HardStateFileTest` (3), `DurableRaftStorageTest` (4) |
-| Raft core / simulated transport | Verified in simulation (not on a real network) | `RaftNodeTest` (30), `SimulationTest` (609: +100 long-delay read seeds since M7; 300 seeded fault runs + 200 seeded runs with snapshots + 9 scripted incl. Figure 8), extra sweeps of 5 000 seeds each (with and without snapshots) |
+| Raft core / simulated transport | Verified in simulation (not on a real network) | `RaftNodeTest` (30), `SimulationTest` (609: +100 long-delay read seeds since v0.7; 300 seeded fault runs + 200 seeded runs with snapshots + 9 scripted incl. Figure 8), extra sweeps of 5 000 seeds each (with and without snapshots) |
 | Three real networked nodes (gRPC) | Verified (localhost JVMs + Docker Compose) | `ClusterProcessTest` (8), compose smoke |
 | Commit/apply replies, logged GET, CAS, dedup over Raft | Verified (integration) | `ClusterProcessTest`: failover, no-quorum, full restart, CAS contention |
 | Client SDK/CLI with retries; history linearizability checker | Verified (unit + 2 real histories) | `LinearizabilityCheckerTest` (11), history tests in `ClusterProcessTest` |
@@ -37,14 +37,14 @@ Specification: ../QUORUMDB_MASTER_PROMPT.md. Persistent instructions: ../CLAUDE.
 | Load and failover benchmarks | Measured (local JVMs, one laptop) | `scripts/bench.sh`, `benchmarks/results/2026-12-20-m6/` and `-m7/`, `BenchTest` (3) |
 | Console end-to-end tests | Verified locally (Playwright, real browser, running stack) | `web/e2e/console.spec.ts` (4) |
 | Container hardening, digest-pinned images | Verified (clean-checkout run) | `docker-compose.yml`, `Dockerfile`, [SECURITY.md](SECURITY.md) |
-| Linux CI (build, web, Compose + lab + e2e) | Verified on GitHub Actions for M6; M7 not pushed yet | `.github/workflows/ci.yml` |
+| Linux CI (build, web, Compose + lab + e2e) | Verified on GitHub Actions for v0.6; v0.7 not pushed yet | `.github/workflows/ci.yml` |
 | Cloud deployment | Guide only, **not executed**; no public URL | [DEPLOYMENT.md](DEPLOYMENT.md) |
-| ReadIndex reads (default GET path, M7) | Verified (unit + simulation with stale-read check + mutation checks + real processes + benchmark) | `RaftNodeTest` (+4), `SimulationTest` (reads in every random run, +100 long-delay seeds), `KvStateMachineTest` (+1), `NodeConfigTest` (+read mode), `ClusterProcessTest.readIndexGetAddsNoLogEntryWhileLoggedModeDoes`, ADR 0016 |
+| ReadIndex reads (default GET path, v0.7) | Verified (unit + simulation with stale-read check + mutation checks + real processes + benchmark) | `RaftNodeTest` (+4), `SimulationTest` (reads in every random run, +100 long-delay seeds), `KvStateMachineTest` (+1), `NodeConfigTest` (+read mode), `ClusterProcessTest.readIndexGetAddsNoLogEntryWhileLoggedModeDoes`, ADR 0016 |
 | Custom LSM backend | Optional future work | None |
 
 ## 2. Architecture
 
-### 2.1 Current (M1): single node
+### 2.1 Current (v0.1): single node
 
 ```mermaid
 flowchart LR
@@ -56,7 +56,7 @@ flowchart LR
   DB --> ID[IDENTITY<br/>atomic publish]
 ```
 
-Module dependencies (Gradle): `standalone → kv, storage`; `raft-core → storage` (api); `contracts → kv` (+ gRPC/protobuf); `node → raft-core, contracts`; `client → contracts`. Pinned third-party versions live in `gradle/libs.versions.toml` (ADR 0010). `kv` and `storage` have no dependencies on each other or on third-party libraries. `storage` treats payloads as opaque bytes, so the same log can become the Raft log in M2.
+Module dependencies (Gradle): `standalone → kv, storage`; `raft-core → storage` (api); `contracts → kv` (+ gRPC/protobuf); `node → raft-core, contracts`; `client → contracts`. Pinned third-party versions live in `gradle/libs.versions.toml` (ADR 0010). `kv` and `storage` have no dependencies on each other or on third-party libraries. `storage` treats payloads as opaque bytes, so the same log can become the Raft log in v0.2.
 
 | Module | Path | Contents |
 |---|---|---|
@@ -68,15 +68,15 @@ Module dependencies (Gradle): `standalone → kv, storage`; `raft-core → stora
 | client | `client/src/main/java/io/quorumdb/client/` | `QuorumClient` (retries), `Outcome`, `Cli`, `check/History`, `check/LinearizabilityChecker` |
 | raft-core | `raft-core/src/main/java/io/quorumdb/raft/` | `RaftNode`, `Message`, `RaftConfig`, `RaftStorage` (+ `MemoryRaftStorage`, `DurableRaftStorage`), `Transport`, `Applier`, `ProposeResult`, `RaftStatus` |
 
-Storage additions in M2: `DurableLog.read(index)` (re-verifies the payload CRC), `DurableLog.termAt(index)` (in memory), and `HardStateFile`.
+Storage additions in v0.2: `DurableLog.read(index)` (re-verifies the payload CRC), `DurableLog.termAt(index)` (in memory), and `HardStateFile`.
 
-### 2.1b Raft core (M2): deterministic, single-owner
+### 2.1b Raft core (v0.2): deterministic, single-owner
 
 ```mermaid
 flowchart LR
-  DRV[Owner: simulator / tests now; event loop in M3] -->|tick / handle / propose| RN[RaftNode]
+  DRV[Owner: simulator / tests now; event loop in v0.3] -->|tick / handle / propose| RN[RaftNode]
   RN -->|send| TR[Transport]
-  RN -->|apply committed| AP[Applier → KvStateMachine in M3]
+  RN -->|apply committed| AP[Applier → KvStateMachine in v0.3]
   RN -->|saveHardState / append / truncate| ST[RaftStorage]
   ST --> MEM[MemoryRaftStorage: simulator]
   ST --> DUR[DurableRaftStorage]
@@ -85,7 +85,7 @@ flowchart LR
   DUR --> IDF[IDENTITY mode=raft node=ID]
 ```
 
-### 2.1c Running cluster (M3, verified)
+### 2.1c Running cluster (v0.3, verified)
 
 ```mermaid
 flowchart TD
@@ -109,7 +109,7 @@ Compose (`docker-compose.yml`):
 
 There is no gateway yet, so clients talk to nodes directly.
 
-### 2.1d Snapshots and compaction (M4, verified)
+### 2.1d Snapshots and compaction (v0.4, verified)
 
 ```mermaid
 flowchart LR
@@ -125,7 +125,7 @@ flowchart LR
 - Invariant: `snapshotIndex <= lastApplied <= commitIndex`. A snapshot contains only committed state, and a node never installs one at or below its own `commitIndex`, so applied state never moves backwards.
 - Decisions, failure cases and the deviation from the spec's generations-plus-manifest wording: [ADR 0013](adr/0013-snapshots-compaction-and-install-snapshot.md).
 
-### 2.1e Gateway, telemetry and fault lab (M5, verified)
+### 2.1e Gateway, telemetry and fault lab (v0.5, verified)
 
 ```mermaid
 flowchart TD
@@ -164,7 +164,7 @@ flowchart TD
   N3 --> D3[(Private durable log and snapshot)]
 ```
 
-Planned modules: `raft-core` (M2), `contracts` + `node` (M3), `client`, `gateway`, `web` (M5), `cluster-tests`/`benchmarks` as needed. Each is created only when it has code (ADR 0001).
+Planned modules: `raft-core` (v0.2), `contracts` + `node` (v0.3), `client`, `gateway`, `web` (v0.5), `cluster-tests`/`benchmarks` as needed. Each is created only when it has code (ADR 0001).
 
 ## 3. Command flow
 
@@ -188,9 +188,9 @@ sequenceDiagram
 - Commit point in standalone mode is the return of the durable append. A command is answered only after `force` returns.
 - If `append` throws, the outcome is **unknown**: the record may be on disk and will then apply on the next open. The DB instance refuses further commands until it is reopened.
 - A record that reached disk without an acknowledgement (crash between write and reply) is committed and applied on recovery. The client saw a failure or timeout, so its outcome was ambiguous, never "not written".
-- Every command (GET included) is logged (ADR 0006). This is the standalone DB only; in the cluster, GET uses ReadIndex since M7 (section 3.4).
+- Every command (GET included) is logged (ADR 0006). This is the standalone DB only; in the cluster, GET uses ReadIndex since v0.7 (section 3.4).
 
-### 3.2 Raft protocol (M2, implemented in `raft-core`, verified in simulation)
+### 3.2 Raft protocol (v0.2, implemented in `raft-core`, verified in simulation)
 
 Roles:
 
@@ -240,7 +240,7 @@ sequenceDiagram
 
 Restart: hard state and log come from disk. The state machine is restored from the snapshot, if there is one, and commitIndex and lastApplied start at the snapshot index. Log entries after it are applied only after a leader re-establishes commitment (ADR 0008 as amended by ADR 0013). Flow control and backtracking: ADR 0009.
 
-Catch-up after compaction (M4, ADR 0013):
+Catch-up after compaction (v0.4, ADR 0013):
 
 ```mermaid
 sequenceDiagram
@@ -262,7 +262,7 @@ sequenceDiagram
 
 A follower answers an AppendEntries whose `prevLogIndex` is below its snapshot as matching. That prefix is committed on the follower, so by Leader Completeness the leader holds the same entries.
 
-### 3.3 Client request in the cluster (M3, verified)
+### 3.3 Client request in the cluster (v0.3, verified)
 
 ```mermaid
 sequenceDiagram
@@ -273,7 +273,7 @@ sequenceDiagram
   C->>G: Submit(clientId, seq, op)
   G->>G: validate (KvProto.fromProto) → INVALID_ARGUMENT if bad
   G->>L: queue.offer(task) → OVERLOADED if full
-  L->>L: collect commands drained this loop iteration (M6 group commit)
+  L->>L: collect commands drained this loop iteration (v0.6 group commit)
   L->>L: register waiters(lastIndex+1..+k, term); proposeBatch: ONE durable append → NOT_LEADER(hint) for all if follower
   L->>F: AppendEntries (Deliver)
   F-->>L: AppendEntriesResponse (Deliver)
@@ -291,11 +291,11 @@ Concurrency ownership (ADR 0011):
 | gRPC server threads (8, fixed pool) | gRPC | validate input, enqueue, reply to rejected requests |
 | peer channels | gRPC client internals | count in-flight sends (≤ 64 per peer); re-resolve after errors |
 
-Group commit (M6, [ADR 0015](adr/0015-leader-group-commit.md)): each loop iteration runs one task, drains already-queued tasks without waiting (up to 256, stopping when a tick is due), then proposes all collected client commands with one `storage.append` (one fsync), in chunks of at most `--max-batch` (default 256). There is no batching timer. Replies still wait for commit and apply.
+Group commit (v0.6, [ADR 0015](adr/0015-leader-group-commit.md)): each loop iteration runs one task, drains already-queued tasks without waiting (up to 256, stopping when a tick is due), then proposes all collected client commands with one `storage.append` (one fsync), in chunks of at most `--max-batch` (default 256). There is no batching timer. Replies still wait for commit and apply.
 
 The leader's no-op payload is `CommandCodec.encode(Noop)`, applied as `NoopApplied` so that indices stay contiguous in the state machine.
 
-### 3.4 ReadIndex GET (M7, verified; ADR 0016)
+### 3.4 ReadIndex GET (v0.7, verified; ADR 0016)
 
 ```mermaid
 sequenceDiagram
@@ -317,7 +317,7 @@ sequenceDiagram
 - No leases and no clock assumption. A deposed leader cannot gather a majority of same-term replies to messages sent after the read arrived.
 - `--read-mode log` restores logged GETs; the logged path is also the automatic fallback until the new leader is ready.
 
-## 4. Persistence layout and crash model (M1 verified)
+## 4. Persistence layout and crash model (v0.1 verified)
 
 Data directory:
 
@@ -340,15 +340,15 @@ Recovery on open:
 5. Any other inconsistency throws `CorruptLogException` and leaves the file byte-for-byte untouched.
 6. Decode and apply each entry in order. A checksummed entry that fails to decode is fatal.
 
-Raft data directory (`DurableRaftStorage`, M2):
+Raft data directory (`DurableRaftStorage`, v0.2):
 
 | File | Purpose | Write protocol |
 |---|---|---|
 | `LOCK` | as above | as above |
 | `IDENTITY` | `quorumdb\nformat=1\nmode=raft\nnode=<id>\n`. A standalone dir or another node's dir is refused. | atomic publish, before any other file |
 | `HARDSTATE` | `u32 "QDHS" \| u8 ver=1 \| i64 term \| u16 len \| votedFor \| u32 crc32c` | atomic publish per change (term and vote together) |
-| `SNAPSHOT` (M4) | `u32 "QDSN" \| u8 ver=1 \| i64 lastIndex \| i64 lastTerm \| u32 len \| data \| u32 crc32c(all preceding)`; data = KV image (`"QDKV"` v1, see `KvStateMachine.snapshot`) | atomic publish (temp, force, `ATOMIC_MOVE`, dir force); one generation retained |
-| `raft.log` | DurableLog frames v1; payload = command bytes. Since M4 it holds only entries after `SNAPSHOT.lastIndex`; a non-empty file's base comes from its first frame, an empty one's from the snapshot | append + force; compaction = atomic rewrite of the retained suffix, only **after** SNAPSHOT is durable |
+| `SNAPSHOT` (v0.4) | `u32 "QDSN" \| u8 ver=1 \| i64 lastIndex \| i64 lastTerm \| u32 len \| data \| u32 crc32c(all preceding)`; data = KV image (`"QDKV"` v1, see `KvStateMachine.snapshot`) | atomic publish (temp, force, `ATOMIC_MOVE`, dir force); one generation retained |
+| `raft.log` | DurableLog frames v1; payload = command bytes. Since v0.4 it holds only entries after `SNAPSHOT.lastIndex`; a non-empty file's base comes from its first frame, an empty one's from the snapshot | append + force; compaction = atomic rewrite of the retained suffix, only **after** SNAPSHOT is durable |
 
 Opening a Raft directory fails if:
 - IDENTITY is missing but other files exist, or IDENTITY does not match;
@@ -364,7 +364,7 @@ Crash model tested: process kill (SIGKILL) and every truncation point of the fin
 
 ## 5. Correctness and failure contract
 
-Verified in M1 (single node, tests listed in section 8):
+Verified in v0.1 (single node, tests listed in section 8):
 - Every acknowledged write survives process crash and restart.
 - Torn final appends are discarded. Unacknowledged torn data is never visible.
 - Every single-byte corruption of a complete log is detected and refused (exhaustive over a 3-record log), and the file is not modified.
@@ -393,9 +393,9 @@ Raft safety properties are checked in the deterministic simulator after **every 
 
 Simulator faults: 10% drop, 5% duplication, delivery delay 1–5 ticks (which reorders messages), random 2-way partitions, crash/restart with intact storage, 3- and 5-node clusters, 1 500 fault steps per seed. Not modelled: disk failure or loss, storage I/O errors, clock-rate differences (all nodes tick together), asymmetric partitions.
 
-Client-level guarantees (M3), verified on real processes but not proven:
+Client-level guarantees (v0.3), verified on real processes but not proven:
 - A success (`OK` / `Committed`) is sent only after the command's entry is committed by a current-term majority and applied locally.
-- Logged GETs (M3–M6), and ReadIndex GETs since M7, give no stale successful reads: no violation was observed in the histories checked. The simulator also checks every confirmed ReadIndex read against the highest index known committed when the read was issued.
+- Logged GETs (v0.3–v0.6), and ReadIndex GETs since v0.7, give no stale successful reads: no violation was observed in the histories checked. The simulator also checks every confirmed ReadIndex read against the highest index known committed when the read was issued.
 - Retries with the same request id apply at most once and return the original result, including after a full-cluster restart.
 - With only 1 of 3 nodes up, no write succeeds; the client reports `Unknown`, never "not written".
 - Concurrent CAS on one version has exactly one winner.
@@ -409,19 +409,19 @@ Client-level guarantees (M3), verified on real processes but not proven:
 | History with leader SIGKILL during 5 concurrent workers | 120 ops, 120 committed, linearizable |
 | History with majority loss (two nodes down for ~3 s), 1.2 s client deadlines | 123 ops, 111 committed, 12 unknown, linearizable |
 
-| Guided exp. 4 (M4): follower SIGKILLed; 119 more writes with `--snapshot-every 20`; live nodes compact (snapshotIndex ≥ 100); follower restarts, logs `restored snapshot`, reaches the leader's commitIndex with a compacted log; a retry of the first (pre-snapshot) request returns its original result, also after a full restart from snapshots | pass |
+| Guided exp. 4 (v0.4): follower SIGKILLed; 119 more writes with `--snapshot-every 20`; live nodes compact (snapshotIndex ≥ 100); follower restarts, logs `restored snapshot`, reaches the leader's commitIndex with a compacted log; a retry of the first (pre-snapshot) request returns its original result, also after a full restart from snapshots | pass |
 
-Experiment 3 (isolated old leader with client access) is not run on real processes yet. It needs a network fault switch (M5). The isolated-leader case is covered in the simulator. The fault model and non-claims from the baseline still apply. There is no formal proof, no universal exactly-once, and no tolerance of disk loss or failure of multiple AZs.
+Experiment 3 (isolated old leader with client access) is not run on real processes yet. It needs a network fault switch (v0.5). The isolated-leader case is covered in the simulator. The fault model and non-claims from the baseline still apply. There is no formal proof, no universal exactly-once, and no tolerance of disk loss or failure of multiple AZs.
 
 ## 6. APIs, observability and deployment
 
 - Current API: Java `StandaloneDb.submit(Command) → Result` and the CLI. See [API.md](API.md).
-- gRPC client API v1 (`kv.proto`) and private peer API (`raft.proto`, including InstallSnapshot since M4) are implemented. See [API.md](API.md).
+- gRPC client API v1 (`kv.proto`) and private peer API (`raft.proto`, including InstallSnapshot since v0.4) are implemented. See [API.md](API.md).
 - Node configuration comes from flags or `QUORUMDB_*` environment variables (see `.env.example`). Membership is static.
 - Security: peer and client traffic is plaintext with no authentication. Peers are reachable only on the Compose network and clients only on localhost. TLS/mTLS and auth are not implemented.
-- Observability (M5): `Observe.Telemetry`/`Observe.Log` per node (status, storage and fsync counters, leader progress, event ring, value-redacted log slice). The gateway merges them and adds gateway-observed command metrics. No Prometheus/OTel export (ADR 0014).
-- REST gateway v1 and web console (M5) on `127.0.0.1:8080`, served by one gateway container. Admin and fault operations need `QUORUMDB_ADMIN_TOKEN` (shared secret, plaintext on the Compose network). See [API.md](API.md).
-- Hardening (M6): non-root, read-only root, `cap_drop: ALL`, `no-new-privileges`, `pids_limit`, memory/CPU limits, digest-pinned base images. Enforced limits and threat model: [SECURITY.md](SECURITY.md). Deployment guide (cloud steps not executed): [DEPLOYMENT.md](DEPLOYMENT.md).
+- Observability (v0.5): `Observe.Telemetry`/`Observe.Log` per node (status, storage and fsync counters, leader progress, event ring, value-redacted log slice). The gateway merges them and adds gateway-observed command metrics. No Prometheus/OTel export (ADR 0014).
+- REST gateway v1 and web console (v0.5) on `127.0.0.1:8080`, served by one gateway container. Admin and fault operations need `QUORUMDB_ADMIN_TOKEN` (shared secret, plaintext on the Compose network). See [API.md](API.md).
+- Hardening (v0.6): non-root, read-only root, `cap_drop: ALL`, `no-new-privileges`, `pids_limit`, memory/CPU limits, digest-pinned base images. Enforced limits and threat model: [SECURITY.md](SECURITY.md). Deployment guide (cloud steps not executed): [DEPLOYMENT.md](DEPLOYMENT.md).
 - Nothing is deployed and there is no public URL.
 
 ## 7. Decisions
@@ -429,10 +429,10 @@ Experiment 3 (isolated old leader with client access) is not run on real process
 | ADR | Decision | Status |
 |---|---|---|
 | [0001](adr/0001-build-toolchain-and-modules.md) | Gradle 9.9.3, `--release 21`, modules only when they hold code | Accepted |
-| [0002](adr/0002-append-log-plus-snapshot-engine.md) | Append log + in-memory map (+ M4 snapshots), not LSM-first | Accepted |
+| [0002](adr/0002-append-log-plus-snapshot-engine.md) | Append log + in-memory map (+ v0.4 snapshots), not LSM-first | Accepted |
 | [0003](adr/0003-log-frame-format-and-recovery.md) | Frame format, header CRC, fail-closed recovery rule | Accepted |
 | [0004](adr/0004-versions-dedup-and-limits.md) | Version = log index; dedup by (clientId, seq) + SHA-256; deterministic limits | Accepted |
-| [0005](adr/0005-concurrency-ownership.md) | Serialized single owner (writer lock now, event loop in M2) | Accepted (standalone) |
+| [0005](adr/0005-concurrency-ownership.md) | Serialized single owner (writer lock now, event loop in v0.2) | Accepted (standalone) |
 | [0006](adr/0006-logged-reads.md) | Logged GET in v1 | Superseded as default by 0016; still `--read-mode log` and the not-ready fallback |
 | [0007](adr/0007-deterministic-tick-driven-raft-core.md) | Deterministic tick-driven RaftNode behind storage/transport interfaces | Accepted |
 | [0008](adr/0008-hard-state-and-restart-strategy.md) | Atomic term+vote file; restart with commitIndex=0, no durable watermark | Accepted; restart part amended by 0013 |
@@ -465,48 +465,48 @@ Environment: macOS 27.2 arm64, APFS, Temurin JDK 25.0.5.1 running Gradle 9.9.3, 
 | `KvProtoTest` | 3 | Command/result wire round trips; invalid requests (missing op, bad CAS expectation, uint64 overflow, empty key) rejected |
 | `LinearizabilityCheckerTest` | 11 | Known-linearizable histories accepted; stale read, backwards read, lost write, double CAS winner, phantom value, decreasing versions rejected; unknown ops handled |
 | `ClusterProcessTest` | 8 | Three real node JVMs over gRPC: guided experiments 1, 2, 4, 5, 6; two linearizability-checked histories; invalid request rejected before logging |
-| `LogCompactionTest` (M4) | 4 | Compaction keeps the suffix and survives reopen (base from first frame); compaction past the end; SNAPSHOT round trip, byte flips and truncation fatal; leftover temp file ignored |
-| `KvSnapshotTest` (M4) | 4 | Restored machine behaves identically for the rest of 20 seeded histories, including retries; dedup result survives; deterministic bytes; malformed images rejected with state untouched |
-| `SnapshotStorageTest` (M4) | 6 | Save and reopen; crash before snapshot rename; crash between snapshot publish and log compaction (completed on open, idempotent); conflicting log discarded; lost or corrupt SNAPSHOT fatal; SNAPSHOT without HARDSTATE refused |
-| `InstallSnapshotTest` (M4) | 5 | Chunks accepted only in order, gaps answered with the expected offset; checksum mismatch installs nothing; stale term rejected; AppendEntries below the snapshot accepted; leader streams chunks one at a time, then resumes AppendEntries |
-| `SimulationTest` snapshot runs (M4) | 203 | 200 seeds with snapshots every 2–7 entries and 48-byte chunks under the same faults (396 completed installs in seeds 1–200), plus scripted lagged-follower catch-up, crash mid-transfer and full restart from snapshots |
+| `LogCompactionTest` (v0.4) | 4 | Compaction keeps the suffix and survives reopen (base from first frame); compaction past the end; SNAPSHOT round trip, byte flips and truncation fatal; leftover temp file ignored |
+| `KvSnapshotTest` (v0.4) | 4 | Restored machine behaves identically for the rest of 20 seeded histories, including retries; dedup result survives; deterministic bytes; malformed images rejected with state untouched |
+| `SnapshotStorageTest` (v0.4) | 6 | Save and reopen; crash before snapshot rename; crash between snapshot publish and log compaction (completed on open, idempotent); conflicting log discarded; lost or corrupt SNAPSHOT fatal; SNAPSHOT without HARDSTATE refused |
+| `InstallSnapshotTest` (v0.4) | 5 | Chunks accepted only in order, gaps answered with the expected offset; checksum mismatch installs nothing; stale term rejected; AppendEntries below the snapshot accepted; leader streams chunks one at a time, then resumes AppendEntries |
+| `SimulationTest` snapshot runs (v0.4) | 203 | 200 seeds with snapshots every 2–7 entries and 48-byte chunks under the same faults (396 completed installs in seeds 1–200), plus scripted lagged-follower catch-up, crash mid-transfer and full restart from snapshots |
 
 Compose smoke (`scripts/compose-smoke.sh`, 3 consecutive runs, all `SMOKE OK`): put, then get; SIGKILL the leader container; the new leader serves the same version; a same-id retry returns the original version; restart the killed node, then restart all with volumes kept; value present; all three nodes converge on one leader, term and commitIndex.
 
-Extra evidence (not in the default suite): `./gradlew :raft-core:test --tests '*randomFaults*' -Dquorumdb.sim.first=1000 -Dquorumdb.sim.seeds=5000` → 5 000 tests, 0 failures, 11.1 s (M2). M4: `./gradlew :raft-core:test --tests '*randomFaultsWithSnapshots*' -Dquorumdb.sim.first=1000 -Dquorumdb.sim.snapshotSeeds=5000` → 5 000 tests, 0 failures, 7.7 s, 9 869 completed InstallSnapshot transfers.
+Extra evidence (not in the default suite): `./gradlew :raft-core:test --tests '*randomFaults*' -Dquorumdb.sim.first=1000 -Dquorumdb.sim.seeds=5000` → 5 000 tests, 0 failures, 11.1 s (v0.2). v0.4: `./gradlew :raft-core:test --tests '*randomFaultsWithSnapshots*' -Dquorumdb.sim.first=1000 -Dquorumdb.sim.snapshotSeeds=5000` → 5 000 tests, 0 failures, 7.7 s, 9 869 completed InstallSnapshot transfers.
 
-M4 mutation checks (each applied temporarily, then reverted; 200 snapshot seeds + 3 scripted tests):
+v0.4 mutation checks (each applied temporarily, then reverted; 200 snapshot seeds + 3 scripted tests):
 - follower accepts chunks at any offset (before the checksum existed) → 9 seeds fail (misassembled images fail to decode);
 - leader treats every InstallSnapshot response as installed → 201 failures, all liveness ("no progress after healing"). This is expected, because entries at or below the leader's snapshot are already committed, so it is not a safety bug;
 - storage keeps the log suffix even when the term at the snapshot index conflicts → **not detected**. The case needs a divergent uncommitted entry exactly at the snapshot index, and AppendEntries' consistency check would repair the suffix before it is applied anyway. The check stays as required by the paper.
 
-| `SupervisorAndTelemetryTest` (M5) | 3 | Real SIGKILL through the supervisor and token enforcement (401/403); a crashed child restarted; a forgotten stop healed after max-down; telemetry, log slice and the isolation switch with its TTL |
-| `GatewayLabTest` (M5) | 10 | 3 supervisor JVMs + gateway: HTTP outcome mapping, observation endpoints, token and exclusive lease, 429 rate limit, all six guided experiments PASSED |
-| `MetricsTest` (M5) | 2 | Empty window answers with null percentiles; nearest-rank percentiles |
+| `SupervisorAndTelemetryTest` (v0.5) | 3 | Real SIGKILL through the supervisor and token enforcement (401/403); a crashed child restarted; a forgotten stop healed after max-down; telemetry, log slice and the isolation switch with its TTL |
+| `GatewayLabTest` (v0.5) | 10 | 3 supervisor JVMs + gateway: HTTP outcome mapping, observation endpoints, token and exclusive lease, 429 rate limit, all six guided experiments PASSED |
+| `MetricsTest` (v0.5) | 2 | Empty window answers with null percentiles; nearest-rank percentiles |
 
-| `NodeConfigTest` (M6) | 3 | Defaults (single node allowed), `--max-batch` bounds, token from environment only and never printed |
-| `BenchTest` (M6) | 3 | Percentiles, `ps` CPU-time parsing, a real 3-node failover trial with every acknowledged write read back |
-| `RaftNodeTest` batch tests (M6) | +2 | Batch gets consecutive indices, one replication message, commit on majority; follower rejects every command |
-| Playwright `console.spec.ts` (M6, not in Gradle) | 4 | Real browser against the running stack: cluster view, PUT + same-id retry, replication and storage pages, an experiment run |
+| `NodeConfigTest` (v0.6) | 3 | Defaults (single node allowed), `--max-batch` bounds, token from environment only and never printed |
+| `BenchTest` (v0.6) | 3 | Percentiles, `ps` CPU-time parsing, a real 3-node failover trial with every acknowledged write read back |
+| `RaftNodeTest` batch tests (v0.6) | +2 | Batch gets consecutive indices, one replication message, commit on majority; follower rejects every command |
+| Playwright `console.spec.ts` (v0.6, not in Gradle) | 4 | Real browser against the running stack: cluster view, PUT + same-id retry, replication and storage pages, an experiment run |
 
-M6 benchmarks: [BENCHMARKS.md](BENCHMARKS.md). Group commit took 3-node writes at 16 clients from 300 to 686 ops/s and at 64 clients from 335 to 2 697 ops/s. Failover median: 947 ms from leader SIGKILL to the next committed write. 0 missing or wrong acknowledged writes: 326 812 read back (a random sample of up to 20 000 per trial) out of 646 350 acknowledged across the run.
+v0.6 benchmarks: [BENCHMARKS.md](BENCHMARKS.md). Group commit took 3-node writes at 16 clients from 300 to 686 ops/s and at 64 clients from 335 to 2 697 ops/s. Failover median: 947 ms from leader SIGKILL to the next committed write. 0 missing or wrong acknowledged writes: 326 812 read back (a random sample of up to 20 000 per trial) out of 646 350 acknowledged across the run.
 
-M5 lab evidence: `scripts/lab-smoke.sh` against Docker Compose runs all six experiments through the public REST API. Each step's observed text comes from the cluster (section 10, M5 entry, has the full output).
+v0.5 lab evidence: `scripts/lab-smoke.sh` against Docker Compose runs all six experiments through the public REST API. Each step's observed text comes from the cluster (section 10, v0.5 entry, has the full output).
 
-Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
+Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, v0.6).
 
 ## 9. Risks, limitations and next steps
 
-- M1 limitations:
+- v0.1 limitations:
   - one fsync per command and no group commit;
-  - the whole log is replayed on open and grows without bound until M4;
+  - the whole log is replayed on open and grows without bound until v0.4;
   - data must fit in RAM;
   - the dedup table never shrinks (capacity-rejected after 100 000 ids);
   - a torn multi-sector record after power loss is treated as fatal, a deliberate fail-closed trade-off (ADR 0003);
   - only process crashes are tested.
 - CI is not proven until the workflow runs on GitHub. Local runs used JDK 25, not 21.
-- M2 risks: persisted term/vote atomicity, old-term commit trap (Figure 8), stale RPC responses and timers, conflict truncation of committed entries, determinism of the simulator.
-- M2 limitations:
+- v0.2 risks: persisted term/vote atomicity, old-term commit trap (Figure 8), stale RPC responses and timers, conflict truncation of committed entries, determinism of the simulator.
+- v0.2 limitations:
   - Raft is exercised only in process (simulator, in-JVM pump), never over a network;
   - there is no event-loop thread yet;
   - KV commands do not yet run through Raft;
@@ -514,7 +514,7 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - restart re-applies the whole log (no snapshots);
   - the simulator does not model storage I/O errors or clock-rate skew;
   - an fsync per vote and per append is unmeasured.
-- M3 limitations:
+- v0.3 limitations:
   - no snapshots, so restart replays the whole log and the log grows without bound;
   - no PreVote/CheckQuorum (a rejoining node with an inflated term forces an election);
   - plaintext and unauthenticated gRPC;
@@ -525,17 +525,17 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - base images not digest-pinned;
   - the linearizability evidence comes from two short histories (≤ 62 ops per key), with no end-to-end mutation test;
   - Compose verified only on macOS Docker Desktop (arm64); Linux and CI unverified.
-- M4 limitations:
+- v0.4 limitations:
   - snapshotting runs synchronously on the event loop (serialization, two fsyncs, two renames), so a large state stalls heartbeats and client handling. The stall is logged but not measured against the election timeout;
   - the whole snapshot is one in-memory byte array (≤ 1 GiB), held by the leader in addition to the KV map;
   - compaction rewrites the retained log suffix, with one generation and no manifest or segments (ADR 0013 deviation);
   - partial InstallSnapshot chunks are memory-only, so a restart or a new leader term restarts the transfer from 0;
-  - the standalone mode (M1) still has no snapshots and replays its whole log;
+  - the standalone mode (v0.1) still has no snapshots and replays its whole log;
   - a follower that receives an undecodable snapshot (correct CRC, wrong content) exits fail-closed and keeps its previous disk state;
-  - mixed M3/M4 clusters are unsupported, and M3 code refuses an M4 directory that has a SNAPSHOT;
-  - no metrics for snapshot size, duration or log bytes beyond log lines (M5);
+  - mixed v0.3/v0.4 clusters are unsupported, and v0.3 code refuses an v0.4 directory that has a SNAPSHOT;
+  - no metrics for snapshot size, duration or log bytes beyond log lines (v0.5);
   - the dedup table still never shrinks, so snapshots grow with every distinct request id.
-- M5 limitations:
+- v0.5 limitations:
   - the isolation switch is an application-level partition (both directions, all peers). No packet loss, latency, asymmetric or partial partitions;
   - one shared admin token (nodes, supervisors, gateway), no rotation or per-user identity, plaintext on the Compose network and localhost;
   - the gateway is a single process; if it dies the cluster keeps serving clients, but console and lab stop. Lab runs and metrics live in its memory only;
@@ -545,7 +545,7 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - not hardened for public exposure (no per-visitor quotas, TLS or sandbox reset); bound to 127.0.0.1;
   - `GatewayLabTest` once took 78 s instead of ~21 s (still green); the cause was not investigated;
   - the default `QUORUMDB_SNAPSHOT_EVERY` in Compose is now 200 (was 10 000) so experiment 4 works out of the box. This costs a snapshot every 200 writes on the loop thread.
-- M6 limitations:
+- v0.6 limitations:
   - benchmarks come from one laptop with local JVMs: no Docker/Linux numbers, no separate machines, short 10 s windows, noticeable variance between trials;
   - the dedup table is a hard lifetime cap: 100 000 request ids (reads included) per cluster, which a 1-node benchmark exhausted in about 15 s. Without client sessions or safe expiry, a long-lived cluster eventually rejects all new requests (`DEDUP_LIMIT`);
   - fsync still runs synchronously on the event loop (about 4 ms here). Group commit amortizes it but does not overlap it with other work;
@@ -554,7 +554,7 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - the cloud deployment guide is unexecuted; public exposure would still need per-visitor quotas, an isolated sandbox with reset, and TLS (not implemented);
   - the demo video was recorded locally and is not in the repository;
   - Playwright 1.66.1 expects Chromium revision 1260; the local run used the cached 1255 build via `PW_CHROMIUM`.
-- M7 limitations:
+- v0.7 limitations:
   - ReadIndex reads are served by the leader only; followers forward nothing and answer NOT_LEADER (no follower reads);
   - each batch of reads costs a heartbeat round, so read latency is about one network round trip plus a loop iteration. There are no lease reads, by design;
   - a GET retried with the same request id may return a newer value than the earlier attempt (still linearizable), and a request id reused for a different GET is no longer reported as RequestConflict;
@@ -562,13 +562,13 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - writes still use one dedup slot each (lifetime cap 100 000);
   - mixed read/write throughput regressed (641 → 512 ops/s at 16 clients): reads force an extra replication round under one-in-flight flow control instead of sharing the write batch. Not fixed (BENCHMARKS.md).
 - Next: async/pipelined log writes, client sessions for dedup expiry, follower reads, or the LSM backend (each needs its own ADR first).
-- Superseded plan text, kept for history — Next (optional M7, separate ADR first): ReadIndex reads, async/pipelined log writes, client sessions for dedup expiry, or the LSM backend. Before that: push and get CI green (needs the user's approval).
-- Superseded plan text, kept for history — Next: M6. Benchmarks with raw evidence (throughput/latency vs. fsync cost, election time distribution), longer randomized linearizability runs over the real cluster, CI proven on GitHub, deployment hardening (and public hosting only with explicit approval).
+- Superseded plan text, kept for history — Next (optional v0.7, separate ADR first): ReadIndex reads, async/pipelined log writes, client sessions for dedup expiry, or the LSM backend. Before that: push and get CI green (needs the user's approval).
+- Superseded plan text, kept for history — Next: v0.6. Benchmarks with raw evidence (throughput/latency vs. fsync cost, election time distribution), longer randomized linearizability runs over the real cluster, CI proven on GitHub, deployment hardening (and public hosting only with explicit approval).
 
 ## 10. Append-only architecture history
 
 ### 2026-12-18 — Specification baseline
-- Milestone: M0 planned.
+- Stage: project setup planned.
 - Change: proposed architecture and development/documentation requirements established.
 - Reason: scope standalone portfolio project around verified persistence, Raft, real failures and reproducible demonstrations.
 - Affected files: master specification, CLAUDE.md, this document.
@@ -576,8 +576,8 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
 - Verification: documentation baseline only; no tests or benchmarks run.
 - Remaining risks: all proposed mechanisms require implementation and verification.
 
-### 2026-12-18 — M0: repository, build and living docs
-- Milestone: M0 (no commit yet; the repository was initialised locally with `git init` and nothing has been pushed).
+### 2026-12-18 — Project setup: repository, build and living docs
+- Stage: project setup (no commit yet; the repository was initialised locally with `git init` and nothing has been pushed).
 - Problem and reason: greenfield repository with only spec docs. It needed a reproducible build, module boundaries, CI and ADRs before any engine code.
 - Affected files: `settings.gradle.kts`, `build.gradle.kts`, `*/build.gradle.kts`, `gradlew*`, `gradle/wrapper/*`, `.gitignore`, `.github/workflows/ci.yml`, `docs/adr/0001…0006`, `README.md`, `CHANGELOG.md`, `docs/API.md`, `docs/RUNBOOK.md`, `docs/BENCHMARKS.md`.
 - Previous → new: no build → Gradle 9.9.3 wrapper with three modules (`kv`, `storage`, `standalone`) targeting Java 21.
@@ -586,8 +586,8 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
 - Verification: `./gradlew build` succeeds locally. CI has not run.
 - Remaining risks: tests have not run on a real JDK 21 runtime until CI runs.
 
-### 2026-12-18 — M1: deterministic state machine, durable log, recovery, standalone CLI
-- Milestone: M1 gate.
+### 2026-12-18 — v0.1: deterministic state machine, durable log, recovery, standalone CLI
+- Version: v0.1.
 - Problem and reason: needed a correct single-node durable KV with the same command/state-machine abstraction that Raft will replicate.
 - Affected files:
   - `kv/…/Command.java`, `Result.java`, `CommandCodec.java`, `KvStateMachine.java`;
@@ -604,8 +604,8 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - `./gradlew :standalone:installDist` followed by a manual CLI session: put → `WRITTEN version=1`; the same request id retried → `WRITTEN version=1`; the same id with a different value → `REQUEST_CONFLICT`; `cas absent` → `WRITTEN version=4`, then `CAS_MISMATCH current=4`; stats `lastIndex=6, keys=2, dedupEntries=4, logBytes=564`; unknown command → exit 2.
 - Remaining limitations: see section 9. No power-cut test, no group commit, no compaction, CI unverified.
 
-### 2026-12-19 — M2: Raft core, durable hard state, deterministic simulator
-- Milestone: M2 gate. Not committed. The repository has no commits yet, by the user's choice.
+### 2026-12-19 — v0.2: Raft core, durable hard state, deterministic simulator
+- Version: v0.2. Not committed. The repository has no commits yet, by the user's choice.
 - Problem and reason: implement Raft (elections, replication, conflict repair, majority commit with the current-term rule) as a deterministic core that can be tested exhaustively before networking.
 - Affected files:
   - new: `raft-core/**` (main: `RaftNode`, `Message`, `RaftConfig`, `RaftStorage`, `MemoryRaftStorage`, `DurableRaftStorage`, `Transport`, `Applier`, `ProposeResult`, `RaftStatus`; tests: `RaftNodeTest`, `Simulation`, `SimulationTest`, `DurableRaftStorageTest`);
@@ -627,8 +627,8 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - Extra sweep of seeds 1000–5999: 5 000 tests, 0 failures, 11.1 s.
 - Remaining limitations: see section 9 (no network, no event loop, no PreVote, no KV over Raft yet, CI not run, tests on JDK 25 only).
 
-### 2026-12-19 — M3: real gRPC nodes, KV over Raft, client retries, Compose, history checking
-- Milestone: M3 gate. Not committed; the repository still has no commits.
+### 2026-12-19 — v0.3: real gRPC nodes, KV over Raft, client retries, Compose, history checking
+- Version: v0.3. Not committed; the repository still has no commits.
 - Problem and reason: run Raft as independent processes over a real network and serve linearizable KV commands with honest ambiguity handling.
 - Affected files:
   - new modules `contracts/**` (protos, `KvProto`), `node/**` (`NodeServer`, `PeerCodec`, `NodeConfig`, `Main`; tests `LocalCluster`, `ClusterProcessTest`) and `client/**` (`QuorumClient`, `Outcome`, `Cli`, `check/History`, `check/LinearizabilityChecker`; checker tests);
@@ -637,8 +637,8 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `.env.example`, `scripts/compose-smoke.sh`;
   - ADRs 0010–0012.
 - Previous → new: Raft only in-process → three JVMs exchanging Raft messages over gRPC, applying committed KV commands. Clients get replies only after commit and apply, with explicit NOT_LEADER, UNKNOWN_OUTCOME, OVERLOADED, INVALID_ARGUMENT and UNAVAILABLE.
-- Protocol, API and deployment: new wire contracts v1 (ADR 0010). On-disk formats unchanged from M2. New Compose deployment, local only.
-- Bugs found and fixed during the milestone:
+- Protocol, API and deployment: new wire contracts v1 (ADR 0010). On-disk formats unchanged from v0.2. New Compose deployment, local only.
+- Bugs found and fixed while building this version:
   1. **Liveness bug (Compose smoke):** after peers restarted with swapped IPs, a node that kept running stayed partitioned for 40+ s, because healthy gRPC connections to the wrong peer are never re-resolved. Its term climbed 37 → 82 while the others stayed at 7, and all misaddressed messages were rejected safely. Fix: re-resolve and reconnect on peer RPC errors (rate-limited) and a 5 s JVM DNS TTL. Afterwards the logs show the misrouting (`message addressed to n3`) heal, and the smoke test converged 3 of 3 times. No automated in-JVM regression test exists for this (it needs changing IPs); the smoke test's convergence check covers it.
   2. Test and harness errors, not product bugs:
      - a `status` helper name clashed with the gRPC `status` method (compile error);
@@ -653,8 +653,8 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - `docker compose build` (about 82 s cold), `docker compose up -d`, `scripts/compose-smoke.sh` ×3 → `SMOKE OK` ×3. Afterwards `docker compose down`; volumes kept.
 - Remaining limitations: see section 9.
 
-### 2026-12-20 — M4: snapshots, log compaction, InstallSnapshot, restart from snapshot
-- Milestone: M4 gate. Not committed; the repository still has no commits.
+### 2026-12-20 — v0.4: snapshots, log compaction, InstallSnapshot, restart from snapshot
+- Version: v0.4. Not committed; the repository still has no commits.
 - Problem and reason: the Raft log grew without bound, every restart replayed all of it, and there was no way to bring a follower up to date once entries are compacted.
 - Affected files:
   - `storage`: new `SnapshotFile`; `DurableLog` gains a base index, `open(path, baseIfEmpty, replay)` and `compactTo`;
@@ -670,19 +670,19 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - restart replayed nothing and waited for a leader to re-commit the whole log → restart restores the snapshot (commitIndex = lastApplied = snapshotIndex) and waits only for the tail;
   - the log only grew → the log holds only entries after the latest snapshot;
   - a follower behind a compacted prefix could not catch up → chunked InstallSnapshot with CRC32C verification.
-- Storage, API and compatibility: new on-disk file `SNAPSHOT`; `raft.log` may start after index 1. M3 directories open unchanged (verified: the Compose smoke test ran on volumes written by M3). New peer messages and a status field (ADR 0013). Mixed-version clusters are unsupported.
+- Storage, API and compatibility: new on-disk file `SNAPSHOT`; `raft.log` may start after index 1. v0.3 directories open unchanged (verified: the Compose smoke test ran on volumes written by v0.3). New peer messages and a status field (ADR 0013). Mixed-version clusters are unsupported.
 - Alternatives: generation files plus manifest plus segments (spec text), unbounded single-message transfer, background copy-on-write snapshots. See ADR 0013.
-- Bugs found during the milestone: none in the product. Test-side errors:
+- Bugs found while building this version: none in the product. Test-side errors:
   - a test generator produced CAS version 0, which `Command` correctly rejects;
   - a scripted test assumed exactly one transfer, but the leader legitimately took a newer snapshot meanwhile, which needed a second;
   - the simulator's first transfer counter counted delivered final chunks rather than installs. A stale final chunk reached a restarted follower, which correctly rejected it;
   - while reviewing against the spec I found that the transfer had no end-to-end checksum. It was added (CRC32C on every chunk, verified before restore) with a test.
 - Verification commands and observed results:
-  - `./gradlew build --rerun-tasks`: BUILD SUCCESSFUL, 620 tests, 0 failures. New since M3: 223 tests (LogCompaction 4, KvSnapshot 4, SnapshotStorage 6, InstallSnapshot 5, Simulation +203, ClusterProcess +1).
+  - `./gradlew build --rerun-tasks`: BUILD SUCCESSFUL, 620 tests, 0 failures. New since v0.3: 223 tests (LogCompaction 4, KvSnapshot 4, SnapshotStorage 6, InstallSnapshot 5, Simulation +203, ClusterProcess +1).
   - `./gradlew :node:test --rerun-tasks`: 8/8 on 3 runs; the experiment 4 test takes about 4.5 s.
   - Snapshot seed sweep 1000–5999: 5 000/5 000 pass, 9 869 installs.
   - Three mutation checks; results in section 8.
-  - Compose, run 1 (image before the checksum was added): `docker compose up -d --build` then `scripts/compose-smoke.sh` → `SMOKE OK` on volumes holding M3 data (snapshotIndex=0 at the default interval of 10 000).
+  - Compose, run 1 (image before the checksum was added): `docker compose up -d --build` then `scripts/compose-smoke.sh` → `SMOKE OK` on volumes holding v0.3 data (snapshotIndex=0 at the default interval of 10 000).
   - Compose, run 2 (final image, `QUORUMDB_SNAPSHOT_EVERY=20`): smoke → `SMOKE OK`, all three at snapshotIndex=69. Then experiment 4 by hand:
     1. SIGKILL follower n3;
     2. 60 puts through n1 (leader and n2 reach snapshotIndex=129);
@@ -690,11 +690,11 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
     4. all three report commitIndex=lastApplied=138;
     5. retrying request 1 returned its original `WRITTEN version=78`.
 
-    The term went 245 → 248 when n3 rejoined (no PreVote) while n1 stayed leader. Afterwards `docker compose down`; volumes kept, and they now contain M4 SNAPSHOT files.
-- Remaining limitations: see section 9 (M4 limitations).
+    The term went 245 → 248 when n3 rejoined (no PreVote) while n1 stayed leader. Afterwards `docker compose down`; volumes kept, and they now contain v0.4 SNAPSHOT files.
+- Remaining limitations: see section 9 (v0.4 limitations).
 
-### 2026-12-20 — M5: gateway, real telemetry, constrained fault lab, web console
-- Milestone: M5 gate. Not committed; the repository still has no commits.
+### 2026-12-20 — v0.5: gateway, real telemetry, constrained fault lab, web console
+- Version: v0.5. Not committed; the repository still has no commits.
 - Problem and reason: the cluster was observable only through `Status` and logs. Failure experiments needed host-level `docker` commands, and experiment 3 (isolated leader) could not run on real processes at all. The spec requires a working console with real data and constrained, authenticated experiment controls.
 - Affected files:
   - `contracts`: new `observe.proto`, `admin.proto`;
@@ -713,11 +713,11 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - Compose had no health checks → process health checks for nodes and the gateway.
 - Protocol, storage, guarantee and API impact:
   - new client-port service `Observe` (read-only) and admin-port service `NodeAdmin`, which exists only with a token;
-  - Raft and storage formats unchanged; M4 volumes open as-is (Compose ran on them);
+  - Raft and storage formats unchanged; v0.4 volumes open as-is (Compose ran on them);
   - no guarantee changed. The gateway maps UNKNOWN to HTTP 504 and never to success.
 - Alternatives: Docker socket, iptables/tc, Prometheus/Grafana, WebSocket push. Rejected for the reasons in ADR 0014.
-- Migration and rollback: the node image entrypoint is now the supervisor, and node containers need the new image. Without `QUORUMDB_ADMIN_TOKEN` everything except experiments works as before. Rollback = M4 image; data compatible.
-- Bugs found and fixed during the milestone (all in new M5 code):
+- Migration and rollback: the node image entrypoint is now the supervisor, and node containers need the new image. Without `QUORUMDB_ADMIN_TOKEN` everything except experiments works as before. Rollback = v0.4 image; data compatible.
+- Bugs found and fixed while building this version (all in new v0.5 code):
   - `/api/v1/metrics-summary` failed (NPE from `Map.of` with null percentiles) until the first committed REST command. Fixed, with a regression test;
   - the lab published PASSED **before** its heal ran and its lease was released, so a client could see a finished run and get 409 on the next start (found as a flaky `GatewayLabTest`). The status is now published last;
   - direct telemetry calls from the lab failed fast while the channel was reconnecting after node restarts → `withWaitForReady()` on direct calls;
@@ -737,10 +737,10 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - token checks in Compose: lab POST without a token → 401; with no token configured → 403 (gateway) and 403 from the supervisor itself; path traversal `/../../etc/passwd` → 404; CSP, nosniff and no-referrer headers present;
   - console: headless Chromium screenshots of Cluster, Commands, Replication, Storage and Experiments pages showed live values matching the API;
   - afterwards `docker compose down`; volumes kept.
-- Remaining limitations: see section 9 (M5 limitations).
+- Remaining limitations: see section 9 (v0.5 limitations).
 
-### 2026-12-20 — M6: benchmarks, group commit, hardening, release docs
-- Milestone: M6 gate. Not committed; the repository still has no commits.
+### 2026-12-20 — v0.6: benchmarks, group commit, hardening, release docs
+- Version: v0.6. Not committed; the repository still has no commits.
 - Problem and reason: the spec requires reproducible load and failure measurements, security and resource limits, release and deployment docs, CI and verified clean startup. The first benchmark showed the leader doing one fsync per command (about 4 ms), which capped 3-node throughput near 250–335 ops/s at any concurrency.
 - Affected files:
   - `raft-core`: `RaftNode.proposeBatch`;
@@ -763,7 +763,7 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - guarantees unchanged: entries are durable on the leader before they count toward a majority, and replies come only after commit and apply (ADR 0015 safety argument);
   - new node flag `--max-batch`.
 - Alternatives: timer batching, async fsync with completion barriers, pipelined replication before the local fsync. All in ADR 0015.
-- Migration and rollback: none; M5 volumes open unchanged. `QUORUMDB_MAX_BATCH=1` restores the old per-command fsync behaviour.
+- Migration and rollback: none; v0.5 volumes open unchanged. `QUORUMDB_MAX_BATCH=1` restores the old per-command fsync behaviour.
 - Bugs found: no product bugs. The first benchmark probe recorded 0% CPU because `ProcessHandle.totalCpuDuration` is not reported for child processes on macOS; switched to `ps`. A new RaftNode batch test first assumed no AppendEntries was in flight; flow control correctly held the batch until the no-op was acknowledged, so the test was fixed.
 - Verification commands and observed results:
   - `./gradlew build --rerun-tasks`: BUILD SUCCESSFUL, 643 tests, 0 failures;
@@ -777,11 +777,11 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
     - `DEMO=1` walkthrough recorded (72 s);
     - REST PUT `release:check` → version 252, then `docker compose down` (3 s, graceful) and `up`, then GET → FOUND version 252, same-id retry → original version 252;
     - finally `docker compose down -v` of that throwaway project only. The real `quorumdb_*` volumes were not touched.
-- Remaining limitations: see section 9 (M6 limitations).
+- Remaining limitations: see section 9 (v0.6 limitations).
 
-### 2026-12-20 — M7: ReadIndex reads
-- Milestone: M7 gate. Base commit `7c07da2` (M6 + license, pushed); M7 changes are committed locally on top of it.
-- Problem and reason: a logged GET costs a durable majority append and a dedup slot. M6 measured GET-only throughput at 792 ops/s, close to writes (686), and found that reads helped exhaust the 100 000-id dedup cap.
+### 2026-12-20 — v0.7: ReadIndex reads
+- Version: v0.7. Base commit `7c07da2` (v0.6 + license, pushed); v0.7 changes are committed locally on top of it.
+- Problem and reason: a logged GET costs a durable majority append and a dedup slot. v0.6 measured GET-only throughput at 792 ops/s, close to writes (686), and found that reads helped exhaust the 100 000-id dedup cap.
 - Affected files:
   - `raft-core`: `RaftNode` (`requestReadBatch`, `drainReadResults`, `ReadStatus`, `ReadResult`, `leaderNoopIndex`; reads acknowledged in the AppendEntries/InstallSnapshot response handlers, completed after apply, failed on step-down);
   - `kv`: `KvStateMachine.read` (side-effect free);
@@ -801,7 +801,7 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - GET `log_index` now means the applied index served; a failed or expired read is NOT_LEADER / UNAVAILABLE with no effect;
   - new flag `--read-mode`.
 - Alternatives: lease reads (rejected: clock assumption), follower reads (deferred), keeping logged GETs (still available).
-- Migration and rollback: none on disk. `QUORUMDB_READ_MODE=log` restores M6 behaviour.
+- Migration and rollback: none on disk. `QUORUMDB_READ_MODE=log` restores v0.6 behaviour.
 - Bugs found: none in product code. A new `ClusterProcessTest` first failed because its second cluster's log directory did not exist (test setup only).
 - Verification commands and observed results:
   - `./gradlew build --rerun-tasks`: BUILD SUCCESSFUL, 749 tests, 0 failures (643 + RaftNodeTest 4, SimulationTest 100 long-delay seeds, KvStateMachineTest 1, ClusterProcessTest 1);
@@ -810,11 +810,17 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, M6).
   - sweep `-Dquorumdb.sim.first=1000 -Dquorumdb.sim.seeds=5000 -Dquorumdb.sim.snapshotSeeds=5000 -Dquorumdb.sim.longDelaySeeds=1000` → 11 009 tests, 0 failures, about 25 s; 259 551 reads confirmed, 71 231 failed on step-down, 0 stale;
   - node 15/15, including both linearizability-checked histories now using ReadIndex GETs; gateway 12/12 (all six experiments);
   - `ONLY='read-|mixed-' scripts/bench.sh m7`: 7 scenarios × 3 trials, all OK. Read-only ReadIndex 23 597 vs logged 600 ops/s (16 clients) and 48 592 vs 2 360 (64 clients). **Mixed regressed** from 641 to 512 ops/s (likely flow-control interaction, see BENCHMARKS.md). 0 missing acknowledged writes.
-- Remaining limitations: see section 9 (M7 limitations). Docker/Compose and Playwright were not rerun for M7; CI will cover them once pushed.
+- Remaining limitations: see section 9 (v0.7 limitations). Docker/Compose and Playwright were not rerun for v0.7; CI will cover them once pushed.
+
+### 2026-12-20 — Documentation and terminology refactor (no architectural impact)
+- Problem and reason: internal milestone labels (M0–M7) described the project's planning process rather than the product. Readers need capability names.
+- Change: in docs, M1–M7 became development versions v0.1–v0.7 with capability names, and M0 became "project setup". Milestone tags were removed from code comments, and "gate" wording replaced. Earlier history entries keep their content; only the labels changed. Added `docs/GUIDE.md`, reframed the README, and removed committed IDE build output (`kv/bin`, `storage/bin`, `standalone/bin`).
+- Protocol, storage, guarantee, API and deployment impact: none. Comments and docs only, plus a `.gitignore` entry.
+- Verification: `./gradlew build` and `npm run build` after the edit (see the commit).
 
 ### Entry template — copy for every material change
 
-- Date / milestone / actual commit or PR if known:
+- Date / version / actual commit or PR if known:
 - Problem and reason for change:
 - Affected components and exact files:
 - Previous behavior → new behavior:

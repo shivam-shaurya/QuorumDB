@@ -1,4 +1,4 @@
-# Deployment guide (M6)
+# Deployment guide
 
 > **Status:** the local Docker Compose path is verified on macOS (Docker Desktop, linux/arm64). The cloud VM steps below are a **guide that has not been executed**: QuorumDB is not deployed anywhere and has no public URL. Public hosting needs the owner's explicit approval first.
 
@@ -54,7 +54,7 @@ The spec's prestarted, isolated sandbox per visitor, with automatic reset, is **
 - **Health:** container health checks cover process health only. Quorum readiness is `GET /api/v1/ready` (observed, not a guarantee).
 - **Logs:** `docker compose logs -f n1 gateway`. `FATAL:` means the node failed closed. Follow [RUNBOOK.md](RUNBOOK.md).
 - **Backups:** there is no backup tool. Copying a volume while its node runs is not consistent. Never restore one node's volume under another node id (vote safety).
-- **Upgrade:** `git pull && docker compose up -d --build --wait`. M5/M6 images read M4 volumes unchanged; rollback by checking out the previous version and rebuilding. Mixed-version clusters are unsupported, so upgrade all nodes together.
+- **Upgrade:** `git pull && docker compose up -d --build --wait`. v0.5/v0.6 images read v0.4 volumes unchanged; rollback by checking out the previous version and rebuilding. Mixed-version clusters are unsupported, so upgrade all nodes together.
 - **Tuning knobs** (in `.env`):
   - `QUORUMDB_SNAPSHOT_EVERY` (default 200 in Compose);
   - `QUORUMDB_MAX_BATCH` (group commit, default 256; 1 disables batching);

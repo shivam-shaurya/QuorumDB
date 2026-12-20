@@ -276,7 +276,7 @@ class RaftNodeTest {
         assertEquals(0, storage.lastIndex(), "nothing appended");
     }
 
-    // ------------------------------------------------------------ ReadIndex (M7)
+    // ------------------------------------------------------------ ReadIndex
 
     /** Leader of 3 whose term no-op (index 1) is committed via b's acknowledgement. */
     RaftNode readyLeaderOf3() {

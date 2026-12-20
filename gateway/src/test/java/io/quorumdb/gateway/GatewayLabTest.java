@@ -23,7 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * M5 gate: the REST API and all six guided experiments, end to end, against three real supervised node
+ * the REST API and all six guided experiments, end to end, against three real supervised node
  * processes. Every assertion is on what the HTTP API reports from the real cluster.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)

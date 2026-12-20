@@ -1,6 +1,6 @@
 # ADR 0004 — Versions, request deduplication and deterministic limits
 
-- Status: Accepted (2026-12-18, M1)
+- Status: Accepted (2026-12-18, v0.1)
 
 ## Decision
 - **Version = log index** of the command that last wrote the key. Versions are unique and monotonic, so a delete followed by a recreate gets a new version and CAS has no ABA problem. Versions are always ≥ 1.
@@ -9,7 +9,7 @@
   - Same id and same payload returns the stored result without re-executing.
   - Same id with a different payload returns `RequestConflict` and changes nothing.
   - Covers all client commands, GET included (one logical read keeps its original result on retry). NOOP is not deduplicated.
-  - Evaluated inside `apply()`, so it is replicated state: rebuilt by replay now, captured in snapshots in M4.
+  - Evaluated inside `apply()`, so it is replicated state: rebuilt by replay now, captured in snapshots in v0.4.
 - **Limits** are part of the replicated semantics and must be equal on every replica:
   - key ≤ 256 UTF-8 bytes, value ≤ 64 KiB, clientId ≤ 64 bytes;
   - maxKeys 100 000 and maxDedupEntries 100 000. Exceeding them gives a deterministic `Rejected` result. Dedup records are never evicted in v1, because unsafe eviction would allow a retry to execute twice.

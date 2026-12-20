@@ -19,7 +19,7 @@ class NodeConfigTest {
         assertTrue(d.peers().isEmpty(), "single-node cluster allowed");
         assertEquals(1, NodeConfig.parse(new String[]{"--id", "n1", "--data-dir", "/tmp/x", "--max-batch", "1"}, Map.of()).maxBatch());
         assertEquals(8, NodeConfig.parse(BASE, Map.of("QUORUMDB_MAX_BATCH", "8")).maxBatch());
-        assertTrue(d.readIndex(), "ReadIndex GETs by default (M7)");
+        assertTrue(d.readIndex(), "ReadIndex GETs by default");
         assertFalse(NodeConfig.parse(BASE, Map.of("QUORUMDB_READ_MODE", "log")).readIndex());
     }
 
