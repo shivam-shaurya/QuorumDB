@@ -1,0 +1,95 @@
+// Read-only node telemetry (M5), served on each node's client port. Every value is the node's own
+// view at observed_at_ms: not an authoritative cluster view.
+syntax = "proto3";
+package quorumdb.observe.v1;
+
+import "kv.proto";
+
+option java_package = "io.quorumdb.contracts.observe";
+option java_multiple_files = true;
+
+message TelemetryRequest {
+  uint64 after_event_seq = 1;  // return node events with seq > this (0 = from the oldest retained)
+}
+
+message StorageStats {
+  uint64 log_bytes = 1;
+  uint64 log_first_index = 2;        // first index still in raft.log (snapshot_index + 1)
+  uint64 snapshot_term = 3;
+  uint64 snapshot_bytes = 4;
+  uint64 log_appends = 5;            // append calls on raft.log
+  uint64 fsyncs = 6;                 // FileChannel.force calls on raft.log (append + truncate)
+  uint64 fsync_avg_micros = 7;
+  uint64 fsync_max_micros = 8;
+  uint64 fsync_last_micros = 9;
+  uint64 hardstate_writes = 10;
+  uint64 truncations = 11;           // Raft conflict-repair truncations since start
+  uint64 truncated_entries = 12;
+  uint64 snapshots_taken = 13;       // local snapshots since start
+  uint64 snapshots_installed = 14;   // from a leader since start
+  uint64 last_snapshot_millis = 15;
+  uint64 recovered_entries = 16;     // log entries found valid on open
+  uint64 recovery_truncated_bytes = 17;
+  uint64 open_millis = 18;
+  uint32 keys = 19;                  // in-memory KV map (materialized state, not disk)
+  uint32 dedup_entries = 20;
+  uint32 snapshot_every = 21;
+  // Group commit on this node while leader (M6): client commands proposed in one durable append.
+  uint64 proposal_batches = 22;
+  uint64 batched_commands = 23;      // batched_commands / proposal_batches = mean batch size
+  uint64 max_batch = 24;
+}
+
+message PeerProgress {
+  string id = 1;
+  uint64 match_index = 2;
+  uint64 next_index = 3;
+}
+
+message NodeEvent {
+  uint64 seq = 1;
+  uint64 time_ms = 2;   // node wall clock, for display only
+  string type = 3;      // STARTED, RECOVERED, ROLE, SNAPSHOT, SNAPSHOT_RESTORED, SNAPSHOT_INSTALLED, TRUNCATE, LEADERSHIP_LOST, ISOLATION
+  string message = 4;
+}
+
+message NodeTelemetry {
+  quorumdb.kv.v1.NodeStatus status = 1;
+  string boot_id = 2;               // changes on every process start
+  uint64 started_at_ms = 3;
+  uint64 observed_at_ms = 4;
+  StorageStats storage = 5;
+  repeated PeerProgress progress = 6;  // only while LEADER
+  repeated NodeEvent events = 7;
+  bool isolated = 8;                // application-level peer isolation switch is on
+}
+
+message LogRequest {
+  uint64 from_index = 1;  // 0 = the most recent `limit` entries
+  uint32 limit = 2;       // capped at 200
+}
+
+message LogEntryInfo {
+  uint64 index = 1;
+  uint64 term = 2;
+  string type = 3;        // NOOP, PUT, GET, DELETE, CAS
+  string key = 4;
+  string client_id = 5;
+  uint64 sequence = 6;
+  uint32 value_bytes = 7; // values are never returned
+}
+
+message LogSlice {
+  uint64 first_available = 1;
+  uint64 last_index = 2;
+  uint64 commit_index = 3;
+  uint64 last_applied = 4;
+  uint64 snapshot_index = 5;
+  uint64 snapshot_term = 6;
+  repeated LogEntryInfo entries = 7;
+}
+
+service Observe {
+  rpc Telemetry(TelemetryRequest) returns (NodeTelemetry);
+  rpc Log(LogRequest) returns (LogSlice);
+}

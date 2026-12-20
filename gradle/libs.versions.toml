@@ -1,0 +1,18 @@
+# Pinned versions (ADR 0010). gRPC 1.86.0 is built against protobuf-java 3.25.9; protoc matches the runtime.
+[versions]
+grpc = "1.86.0"
+protobuf = "3.25.9"
+protobufPlugin = "0.10.1"
+
+[libraries]
+grpc-netty-shaded = { module = "io.grpc:grpc-netty-shaded", version.ref = "grpc" }
+grpc-protobuf = { module = "io.grpc:grpc-protobuf", version.ref = "grpc" }
+grpc-stub = { module = "io.grpc:grpc-stub", version.ref = "grpc" }
+grpc-inprocess = { module = "io.grpc:grpc-inprocess", version.ref = "grpc" }
+protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "protobuf" }
+annotations-api = { module = "org.apache.tomcat:annotations-api", version = "6.0.53" }
+# Already on the classpath via grpc; pinned explicitly for the gateway's JSON (ADR 0014).
+gson = { module = "com.google.code.gson:gson", version = "2.15.0" }
+
+[plugins]
+protobuf = { id = "com.google.protobuf", version.ref = "protobufPlugin" }

@@ -1,0 +1,21 @@
+// Private node fault switch (M5). Served on the admin port only when QUORUMDB_ADMIN_TOKEN is set;
+// every call needs "authorization: Bearer <token>". Never publish this port.
+syntax = "proto3";
+package quorumdb.admin.v1;
+
+option java_package = "io.quorumdb.contracts.admin";
+option java_multiple_files = true;
+
+message IsolationRequest {
+  bool isolated = 1;
+  uint32 ttl_seconds = 2;  // isolation ends by itself after this (1..300); ignored when isolated=false
+}
+
+message IsolationReply {
+  bool isolated = 1;
+}
+
+service NodeAdmin {
+  // Application-level partition: drops every outgoing and incoming peer RPC. Client RPCs keep working.
+  rpc SetIsolation(IsolationRequest) returns (IsolationReply);
+}

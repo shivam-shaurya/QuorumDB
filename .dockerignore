@@ -1,0 +1,11 @@
+**/build/
+.gradle/
+.git/
+data/
+docs/
+*.md
+web/node_modules/
+web/dist/
+benchmarks/results/
+web/test-results/
+web/playwright-report/

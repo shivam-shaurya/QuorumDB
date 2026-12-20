@@ -1,0 +1,88 @@
+// Public client protocol (v1). See docs/API.md for status semantics.
+syntax = "proto3";
+package quorumdb.kv.v1;
+
+option java_package = "io.quorumdb.contracts.kv";
+option java_multiple_files = true;
+
+message CommandRequest {
+  string client_id = 1;
+  uint64 sequence = 2;  // (client_id, sequence) identifies one logical request; reuse it on retry
+  oneof op {
+    PutOp put = 3;
+    GetOp get = 4;
+    DeleteOp delete = 5;
+    CasOp cas = 6;
+  }
+}
+
+message PutOp { string key = 1; bytes value = 2; }
+message GetOp { string key = 1; }
+message DeleteOp { string key = 1; }
+message CasOp {
+  string key = 1;
+  oneof expected {
+    bool expect_absent = 2;       // must be true when set
+    uint64 expected_version = 3;  // >= 1
+  }
+  bytes value = 4;
+}
+
+message CommandReply {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    OK = 1;                // committed and applied; see result
+    NOT_LEADER = 2;        // definitively not committed by this request; retry elsewhere (leader_hint)
+    UNAVAILABLE = 3;       // node cannot serve (failed or shutting down); definitively not appended
+    INVALID_ARGUMENT = 4;  // rejected before logging
+    OVERLOADED = 5;        // rejected before logging (queue or pending limit)
+    UNKNOWN_OUTCOME = 6;   // may or may not commit; retry with the SAME client_id/sequence
+  }
+  Status status = 1;
+  string leader_hint = 2;
+  uint64 term = 3;
+  string message = 4;
+  uint64 log_index = 5;  // index at which this request's log entry committed (OK only)
+  oneof result {
+    Written written = 10;
+    Found found = 11;
+    Absent absent = 12;
+    Deleted deleted = 13;
+    CasMismatch cas_mismatch = 14;
+    RequestConflict request_conflict = 15;
+    Rejected rejected = 16;
+  }
+}
+
+message Written { uint64 version = 1; }
+message Found { bytes value = 1; uint64 version = 2; }
+message Absent {}
+message Deleted { uint64 previous_version = 1; }
+message CasMismatch {
+  oneof current {
+    bool absent = 1;
+    uint64 version = 2;
+  }
+}
+message RequestConflict {}
+message Rejected { string reason = 1; }
+
+message StatusRequest {}
+
+// The node's own view; not authoritative about the cluster.
+message NodeStatus {
+  string id = 1;
+  string role = 2;
+  uint64 term = 3;
+  string leader_hint = 4;
+  uint64 last_index = 5;
+  uint64 commit_index = 6;
+  uint64 last_applied = 7;
+  uint32 pending_requests = 8;
+  uint64 snapshot_index = 9;  // 0 = no snapshot yet; log entries <= this are compacted away
+}
+
+service Kv {
+  rpc Submit(CommandRequest) returns (CommandReply);
+  rpc Status(StatusRequest) returns (NodeStatus);
+}

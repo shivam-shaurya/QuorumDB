@@ -1,0 +1,80 @@
+# QuorumDB local deployment (M5; hardened in M6): three node containers (own named volume each), one gateway with the
+# web console. Published ports are bound to 127.0.0.1 only. Peer (7101), admin (7201) and supervisor
+# (7301) ports stay on the compose network. Experiments are enabled only when QUORUMDB_ADMIN_TOKEN is set
+# (see .env.example); without it the cluster, commands and telemetry still work.
+name: quorumdb
+
+x-node: &node
+  build: { context: ., target: node }
+  image: quorumdb-node:dev
+  restart: unless-stopped  # the supervisor restarts a crashed node; this restarts a crashed supervisor
+  mem_limit: 512m
+  cpus: 1.0
+  stop_grace_period: 15s
+  read_only: true
+  tmpfs: ["/tmp:exec,mode=1777,size=64m"]  # netty loads its native epoll transport from /tmp
+  cap_drop: [ALL]                  # SIGKILL of its own child needs no capability
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  healthcheck:  # process health (supervisor up and node process running), not quorum readiness
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7301 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"running\":true' <&3"]
+    interval: 5s
+    timeout: 3s
+    retries: 3
+    start_period: 10s
+
+x-node-env: &node-env
+  QUORUMDB_DATA_DIR: /data
+  QUORUMDB_SNAPSHOT_EVERY: ${QUORUMDB_SNAPSHOT_EVERY:-200}
+  QUORUMDB_ADMIN_TOKEN: ${QUORUMDB_ADMIN_TOKEN:-}
+  QUORUMDB_MAX_BATCH: ${QUORUMDB_MAX_BATCH:-256}
+  JAVA_OPTS: -Xmx256m
+
+services:
+  n1:
+    <<: *node
+    environment: { <<: *node-env, QUORUMDB_ID: n1, QUORUMDB_PEERS: "n2=n2:7101,n3=n3:7101" }
+    volumes: [n1-data:/data]
+    ports: ["127.0.0.1:7001:7001"]
+  n2:
+    <<: *node
+    environment: { <<: *node-env, QUORUMDB_ID: n2, QUORUMDB_PEERS: "n1=n1:7101,n3=n3:7101" }
+    volumes: [n2-data:/data]
+    ports: ["127.0.0.1:7002:7001"]
+  n3:
+    <<: *node
+    environment: { <<: *node-env, QUORUMDB_ID: n3, QUORUMDB_PEERS: "n1=n1:7101,n2=n2:7101" }
+    volumes: [n3-data:/data]
+    ports: ["127.0.0.1:7003:7001"]
+
+  gateway:
+    build: { context: ., target: gateway }
+    image: quorumdb-gateway:dev
+    restart: unless-stopped
+    mem_limit: 384m
+    cpus: 1.0
+    read_only: true
+    tmpfs: ["/tmp:exec,mode=1777,size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    depends_on: [n1, n2, n3]
+    environment:
+      QUORUMDB_NODES: n1=n1:7001,n2=n2:7001,n3=n3:7001
+      QUORUMDB_ADMIN_NODES: n1=n1:7201,n2=n2:7201,n3=n3:7201
+      QUORUMDB_SUPERVISORS: n1=http://n1:7301,n2=http://n2:7301,n3=http://n3:7301
+      QUORUMDB_ADMIN_TOKEN: ${QUORUMDB_ADMIN_TOKEN:-}
+      QUORUMDB_WEB_DIR: /opt/quorumdb-gateway/web
+      QUORUMDB_RATE_LIMIT: ${QUORUMDB_RATE_LIMIT:-50}
+      JAVA_OPTS: -Xmx192m
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck:  # gateway process health only; /api/v1/ready reports observed quorum readiness
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /api/v1/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  n1-data:
+  n2-data:
+  n3-data:
