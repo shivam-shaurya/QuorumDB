@@ -4,6 +4,9 @@ All notable changes. Dates are local (YYYY-MM-DD). Nothing has been released or 
 
 ## [Unreleased]
 
+### 2026-12-20
+- Added the MIT license (`LICENSE`) and a License section in the README.
+
 ### 2026-12-20 — M6
 - **Leader group commit** (ADR 0015): `RaftNode.proposeBatch`. The node event loop collects every command drained in one iteration (never past a due tick) and appends them with one fsync. `--max-batch` / `QUORUMDB_MAX_BATCH` (default 256; 1 = previous behaviour). Batch counters in `StorageStats`. Guarantees unchanged.
 - **Benchmarks:** new `benchmarks` module (`quorumdb-bench load|failover`) driving real node JVMs, with acknowledged-write verification on unique keys. `scripts/bench.sh` matrix and `scripts/bench-summary.py`. First results in `benchmarks/results/2026-12-20-m6/` and `docs/BENCHMARKS.md`; one run is marked invalid because it hit the dedup capacity.

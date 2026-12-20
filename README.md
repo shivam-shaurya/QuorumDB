@@ -85,5 +85,8 @@ $Q --data-dir ./data/demo stats
 - **Capacity:** at most 100 000 distinct request ids (reads included) per cluster lifetime, then new requests are rejected (`DEDUP_LIMIT`); 100 000 keys. See [docs/SECURITY.md](docs/SECURITY.md).
 - **Not yet:** TLS, per-user auth (one shared admin token), real network fault injection (isolation is application-level), benchmarks, public hosting. Data must fit in RAM.
 
+## License
+MIT. See [LICENSE](LICENSE).
+
 ## Docs
 [Architecture & history](docs/ARCHITECTURE.md) · [ADRs](docs/adr/) · [API](docs/API.md) · [Runbook](docs/RUNBOOK.md) · [Benchmarks](docs/BENCHMARKS.md) · [Security & limits](docs/SECURITY.md) · [Deployment](docs/DEPLOYMENT.md) · [Changelog](CHANGELOG.md) · [Spec](QUORUMDB_MASTER_PROMPT.md)
