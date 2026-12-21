@@ -13,3 +13,8 @@ web/playwright-report/
 
 # IDE (Eclipse/VS Code Java) build output
 bin/
+
+# Local planning and assistant instruction files (kept on disk, not published)
+QUORUMDB_MASTER_PROMPT.md
+CLAUDE.md
+START_HERE.md

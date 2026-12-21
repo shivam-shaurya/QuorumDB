@@ -13,7 +13,6 @@ Current version: **v0.7 (ReadIndex reads).** v0.7 is committed and pushed to `sh
 - `web/`: `npm run build` passes; Playwright end-to-end tests 4/4 against the running stack;
 - clean-checkout start (all non-ignored files copied to a fresh directory, separate Compose project): build, all containers healthy, `compose-smoke.sh` OK, `lab-smoke.sh` 6/6 PASSED, e2e 4/4, data and dedup preserved across `down`/`up`;
 - benchmark run `benchmarks/results/2026-12-20-m6` (see [BENCHMARKS.md](BENCHMARKS.md)).
-Specification: ../QUORUMDB_MASTER_PROMPT.md. Persistent instructions: ../CLAUDE.md.
 
 | Component | Status | Evidence |
 |---|---|---|
@@ -817,6 +816,9 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, v0.6).
 - Change: in docs, M1–M7 became development versions v0.1–v0.7 with capability names, and M0 became "project setup". Milestone tags were removed from code comments, and "gate" wording replaced. Earlier history entries keep their content; only the labels changed. Added `docs/GUIDE.md`, reframed the README, and removed committed IDE build output (`kv/bin`, `storage/bin`, `standalone/bin`).
 - Protocol, storage, guarantee, API and deployment impact: none. Comments and docs only, plus a `.gitignore` entry.
 - Verification: `./gradlew build` and `npm run build` after the edit (see the commit).
+
+### 2026-12-21 — Planning files untracked (no architectural impact)
+- The requirements document and local assistant instruction files (`QUORUMDB_MASTER_PROMPT.md`, `CLAUDE.md`, `START_HERE.md`) are no longer tracked and are git-ignored. They stay in the owner's working copy. ADR text that cites "the spec" refers to those original requirements. Earlier commits still contain the files.
 
 ### Entry template — copy for every material change
 

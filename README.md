@@ -111,4 +111,4 @@ $Q --data-dir ./data/demo stats
 MIT. See [LICENSE](LICENSE).
 
 ## Docs
-[Guide](docs/GUIDE.md) · [Architecture & history](docs/ARCHITECTURE.md) · [ADRs](docs/adr/) · [API](docs/API.md) · [Runbook](docs/RUNBOOK.md) · [Benchmarks](docs/BENCHMARKS.md) · [Security & limits](docs/SECURITY.md) · [Deployment](docs/DEPLOYMENT.md) · [Changelog](CHANGELOG.md) · [Spec](QUORUMDB_MASTER_PROMPT.md)
+[Guide](docs/GUIDE.md) · [Architecture & history](docs/ARCHITECTURE.md) · [ADRs](docs/adr/) · [API](docs/API.md) · [Runbook](docs/RUNBOOK.md) · [Benchmarks](docs/BENCHMARKS.md) · [Security & limits](docs/SECURITY.md) · [Deployment](docs/DEPLOYMENT.md) · [Changelog](CHANGELOG.md)
