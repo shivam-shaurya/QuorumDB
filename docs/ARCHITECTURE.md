@@ -542,7 +542,7 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, v0.6).
   - gateway metrics cover only REST commands, not lab or CLI traffic, and are not benchmarks;
   - no automated UI tests; the console was checked by build/typecheck and headless screenshots only;
   - not hardened for public exposure (no per-visitor quotas, TLS or sandbox reset); bound to 127.0.0.1;
-  - `GatewayLabTest` once took 78 s instead of ~21 s (still green); the cause was not investigated;
+  - `GatewayLabTest` once took 78 s instead of ~21 s (still green); the cause was not investigated. Update 2026-12-21: a similar stall was traced to the whole machine being suspended (every process, including the test JVM, overshot its timeouts by the same ~110 s), not to the nodes;
   - the default `QUORUMDB_SNAPSHOT_EVERY` in Compose is now 200 (was 10 000) so experiment 4 works out of the box. This costs a snapshot every 200 writes on the loop thread.
 - v0.6 limitations:
   - benchmarks come from one laptop with local JVMs: no Docker/Linux numbers, no separate machines, short 10 s windows, noticeable variance between trials;
@@ -819,6 +819,20 @@ Benchmarks: see [BENCHMARKS.md](BENCHMARKS.md) (first run 2026-12-20, v0.6).
 
 ### 2026-12-21 — Planning files untracked (no architectural impact)
 - The requirements document and local assistant instruction files (`QUORUMDB_MASTER_PROMPT.md`, `CLAUDE.md`, `START_HERE.md`) are no longer tracked and are git-ignored. They stay in the owner's working copy. ADR text that cites "the spec" refers to those original requirements. Earlier commits still contain the files.
+
+### 2026-12-21 — Gateway stale-address fix (found by CI)
+- Version: v0.7 maintenance. Found because the GitHub Actions `compose` job failed in `lab-smoke.sh` on the docs commit (the code was unchanged since the green M7 run).
+- Problem: `compose-smoke.sh` restarts whole containers (`docker compose kill/start`), and a restarted container can get a new IP while its old IP goes to another node. The gateway's long-lived telemetry and admin gRPC channels kept the old address. Calls then failed with a stale "connection refused" until gRPC re-resolved, or, worse, were answered by a **different node**. Seen in the lab as: snapshot catch-up ERROR (connection refused), and "isolated leader appended the write locally: not found" (the log was read from the wrong node). The node already handled this for its peer channels (re-resolve on failure, misaddressed messages rejected); the gateway did not. Raft and the KV store were not involved: node logs showed the isolated leader appended the write and its retry, answered UNKNOWN_OUTCOME on step-down, and truncated them after the heal.
+- Change:
+  - `Telemetry`: every answer's `status.id` is checked against the expected node. On a mismatch or failure the channel drops its connection and re-resolves (`enterIdle` + `resetConnectBackoff`). Direct calls (`fetch`, `fetchWithEvents`, `log`) retry for up to 6 s (more than the 5 s JVM DNS cache) and otherwise fail with "answered as …".
+  - `admin.proto` `IsolationReply.node_id` (new field, backward-compatible); `Lab.isolate` verifies it, undoes a switch flipped on the wrong node, and re-resolves.
+  - `Lab` isolated-leader scenario: polls up to 5 s for the isolated write in the old leader's log, because a request the client gave up on can still reach the node late.
+- Impact: no Raft, storage or KV change. Gateway behaviour is more correct: the console can no longer show one node's telemetry under another node's name.
+- Verification:
+  - reproduced the failure locally in the CI order (fresh cluster, `compose-smoke.sh`, then `lab-smoke.sh`, with host CPU load): 3 of 4 cycles failed before the fix, 6 of 6 cycles (36/36 experiments) passed after;
+  - new `GatewayLabTest.telemetryRefusesAnswersFromAnotherNodeAtAStaleAddress` points n1's address at n2 and asserts the gateway refuses the answer;
+  - `./gradlew build --rerun-tasks`: 750 tests, 0 failures.
+- Remaining: application-level checks only; there is no mutual TLS or node identity certificate, which a production deployment would use to rule out misaddressed traffic.
 
 ### Entry template — copy for every material change
 

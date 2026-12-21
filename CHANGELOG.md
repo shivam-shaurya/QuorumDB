@@ -4,6 +4,10 @@ All notable changes. Dates are local (YYYY-MM-DD). Each version below is a devel
 
 ## [Unreleased]
 
+### 2026-12-21 — Gateway stale-address fix
+- Fixed: after a container restart changed IPs, the gateway's long-lived telemetry/admin channels could fail for a while or reach a **different node**. This made the CI lab job flaky. Telemetry answers are now checked against the expected node id and the channel re-resolves on mismatch or failure; `IsolationReply` gains `node_id` and the lab verifies it; the isolated-leader experiment polls briefly for a late-arriving write. No Raft/storage/KV change.
+- Spec, assistant-instruction and starter files are no longer tracked (and were removed from history).
+
 ### 2026-12-20 — Documentation and terminology
 - Internal milestone labels (M0–M7) replaced by development versions v0.1–v0.7 with capability names in docs and the changelog; milestone tags removed from code comments. Refactor with no architectural, protocol, storage or API impact.
 - New `docs/GUIDE.md`: basics-to-advanced walk-through with real-world scenarios (feature flags, CAS edits, inventory, job locks) and a demo script. README reframed around the coordination-store use case, with a "How it was built" table; stale status lines fixed.

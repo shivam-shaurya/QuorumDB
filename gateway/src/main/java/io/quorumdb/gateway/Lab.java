@@ -7,6 +7,7 @@ import io.grpc.Metadata;
 import io.grpc.stub.MetadataUtils;
 import io.quorumdb.client.Outcome;
 import io.quorumdb.client.QuorumClient;
+import io.quorumdb.contracts.admin.IsolationReply;
 import io.quorumdb.contracts.admin.IsolationRequest;
 import io.quorumdb.contracts.admin.NodeAdminGrpc;
 import io.quorumdb.contracts.kv.NodeStatus;
@@ -178,12 +179,30 @@ final class Lab implements AutoCloseable {
         if (r.statusCode() != 200) throw new IllegalStateException("supervisor " + id + " " + action + " -> HTTP " + r.statusCode() + " " + r.body());
     }
 
-    private void isolate(String id, boolean on, int ttlSeconds) {
+    /** Sets the switch on {@code id} itself: a channel to a restarted container's stale IP may reach another node, so the reply's id is checked. */
+    private void isolate(String id, boolean on, int ttlSeconds) throws InterruptedException {
         Metadata md = new Metadata();
         md.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer " + config.adminToken().orElseThrow());
-        NodeAdminGrpc.newBlockingStub(adminChannels.get(id)).withInterceptors(MetadataUtils.newAttachHeadersInterceptor(md))
-                .withWaitForReady().withDeadlineAfter(2, TimeUnit.SECONDS)
-                .setIsolation(IsolationRequest.newBuilder().setIsolated(on).setTtlSeconds(ttlSeconds).build());
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(6); // > the 5 s JVM DNS cache set in Main
+        while (true) {
+            RuntimeException failure;
+            try {
+                IsolationReply r = NodeAdminGrpc.newBlockingStub(adminChannels.get(id)).withInterceptors(MetadataUtils.newAttachHeadersInterceptor(md))
+                        .withWaitForReady().withDeadlineAfter(2, TimeUnit.SECONDS)
+                        .setIsolation(IsolationRequest.newBuilder().setIsolated(on).setTtlSeconds(ttlSeconds).build());
+                if (r.getNodeId().equals(id)) return;
+                failure = new IllegalStateException("admin address of " + id + " answered as " + r.getNodeId() + " (stale address)");
+                // Undo the switch on the node that answered by mistake.
+                NodeAdminGrpc.newBlockingStub(adminChannels.get(id)).withInterceptors(MetadataUtils.newAttachHeadersInterceptor(md))
+                        .withDeadlineAfter(2, TimeUnit.SECONDS).setIsolation(IsolationRequest.newBuilder().setIsolated(false).build());
+            } catch (RuntimeException e) {
+                failure = e;
+            }
+            adminChannels.get(id).enterIdle();
+            adminChannels.get(id).resetConnectBackoff();
+            if (System.nanoTime() - end >= 0) throw failure;
+            Thread.sleep(250);
+        }
     }
 
     @Override public void close() {
@@ -383,7 +402,8 @@ final class Lab implements AutoCloseable {
             NodeStatus oldView = statuses().get(old);
             info("isolated node's own report", oldView == null ? "unreachable" : old + " reports " + oldView.getRole() + " in term "
                     + oldView.getTerm() + " (older than " + next.getValue().getTerm() + "): reported roles are shown as reported");
-            LogEntryInfo appended = findEntry(old, isolatedId);
+            // The client gave up, but the server may still hand the request to the node late (seen under CPU load), so poll briefly.
+            LogEntryInfo appended = awaitEntry(old, isolatedId, 5_000);
             check("isolated leader appended the write locally", "an uncommitted entry for this request in " + old + "'s log",
                     appended == null ? "not found" : "index " + appended.getIndex() + " term " + appended.getTerm(), appended != null);
             QuorumClient majority = client(others(old), Duration.ofSeconds(10));
@@ -409,6 +429,16 @@ final class Lab implements AutoCloseable {
                     && new String(f.value(), StandardCharsets.UTF_8).equals("from-majority"));
             Outcome retry = put(all, isolatedId, k, "from-isolated-leader");
             info("retry the ambiguous request id", fmt(retry) + ": it was never acknowledged nor committed, so the retry applies it once now");
+        }
+
+        LogEntryInfo awaitEntry(String node, Command.RequestId id, long timeoutMs) throws InterruptedException {
+            long end = System.currentTimeMillis() + timeoutMs;
+            LogEntryInfo e = findEntry(node, id);
+            while (e == null && System.currentTimeMillis() < end) {
+                Thread.sleep(100);
+                e = findEntry(node, id);
+            }
+            return e;
         }
 
         LogEntryInfo findEntry(String node, Command.RequestId id) {

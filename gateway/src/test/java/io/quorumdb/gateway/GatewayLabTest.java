@@ -135,7 +135,23 @@ class GatewayLabTest {
 
     static Stream<String> scenarios() { return Lab.SCENARIOS.stream().map(Lab.Scenario::id); }
 
-    @ParameterizedTest(name = "{0}") @Order(5)
+    /** A restarted container can come back on another IP while the old one now belongs to a different node. */
+    @Test @Order(5)
+    void telemetryRefusesAnswersFromAnotherNodeAtAStaleAddress() {
+        GatewayConfig real = cluster.gatewayConfig(1000);
+        var swapped = new java.util.LinkedHashMap<>(real.nodes());
+        swapped.put("n1", real.nodes().get("n2")); // n1's address now reaches n2
+        GatewayConfig stale = new GatewayConfig(real.port(), swapped, real.adminNodes(), real.supervisors(), real.adminToken(),
+                real.webDir(), real.rateLimitPerSecond());
+        try (Telemetry t = new Telemetry(stale)) {
+            assertEquals("n2", t.fetch("n2").getStatus().getId());
+            var e = assertThrows(IllegalStateException.class, () -> t.fetch("n1"));
+            assertTrue(e.getMessage().contains("answered as n2"), e.getMessage());
+            assertThrows(IllegalStateException.class, () -> t.log("n1", 0, 10));
+        }
+    }
+
+    @ParameterizedTest(name = "{0}") @Order(6)
     @MethodSource("scenarios")
     void guidedExperimentPassesOnTheRealCluster(String scenario) throws Exception {
         var r = post("/api/v1/demo/scenarios/" + scenario, "", LabCluster.TOKEN);

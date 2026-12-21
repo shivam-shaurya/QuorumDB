@@ -580,7 +580,7 @@ public final class NodeServer implements AutoCloseable {
             } else {
                 isolatedUntilNanos = System.nanoTime();
             }
-            obs.onNext(IsolationReply.newBuilder().setIsolated(isolated()).build());
+            obs.onNext(IsolationReply.newBuilder().setIsolated(isolated()).setNodeId(config.id()).build());
             obs.onCompleted();
         }
     }

@@ -1,5 +1,6 @@
 package io.quorumdb.gateway;
 
+import io.grpc.ConnectivityState;
 import io.grpc.Grpc;
 import io.grpc.InsecureChannelCredentials;
 import io.grpc.ManagedChannel;
@@ -72,6 +73,8 @@ final class Telemetry implements AutoCloseable {
         try {
             NodeTelemetry t = ObserveGrpc.newBlockingStub(channels.get(id)).withDeadlineAfter(400, TimeUnit.MILLISECONDS)
                     .telemetry(TelemetryRequest.newBuilder().setAfterEventSeq(lastNodeSeq.getOrDefault(id, 0L)).build());
+            if (!t.getStatus().getId().equals(id))
+                throw new IllegalStateException("address of " + id + " answered as " + t.getStatus().getId() + " (stale address; re-resolving)");
             String boot = lastBoot.put(id, t.getBootId());
             if (boot != null && !boot.equals(t.getBootId())) {
                 addEvent(id, "gateway", "RESTART_OBSERVED", "new boot id: the node process restarted since the last poll");
@@ -87,8 +90,8 @@ final class Telemetry implements AutoCloseable {
             if (!prev.reachable() && prev.lastAttemptMs() > 0) addEvent(id, "gateway", "REACHABLE", "telemetry answered again");
             views.put(id, new NodeView(id, true, System.currentTimeMillis(), now, t, null, process));
         } catch (RuntimeException e) {
-            // Without this, gRPC's exponential reconnect backoff (up to 120 s) delays noticing a restarted node.
-            channels.get(id).resetConnectBackoff();
+            // Without this, gRPC's reconnect backoff (up to 120 s) and its cached address delay reaching a restarted node.
+            reResolve(id);
             if (prev.reachable()) addEvent(id, "gateway", "UNREACHABLE", "telemetry call failed: " + e.getMessage());
             views.put(id, new NodeView(id, false, prev.lastOkMs(), now, prev.telemetry(), String.valueOf(e.getMessage()), process));
         }
@@ -128,18 +131,55 @@ final class Telemetry implements AutoCloseable {
         return out;
     }
 
-    /** A fresh, direct call (not the cached view). Direct calls wait for a reconnecting channel up to their deadline. */
-    NodeTelemetry fetch(String id) {
-        return ObserveGrpc.newBlockingStub(channels.get(id)).withWaitForReady().withDeadlineAfter(1, TimeUnit.SECONDS)
-                .telemetry(TelemetryRequest.newBuilder().setAfterEventSeq(Long.MAX_VALUE).build());
+    /**
+     * Drop the connection and resolve the name again on the next call. A container restarted by
+     * {@code docker compose kill/start} can come back with a new IP, and its old IP can then belong to
+     * another node: a long-lived channel would keep failing, or silently talk to the wrong node.
+     */
+    private void reResolve(String id) {
+        ManagedChannel ch = channels.get(id);
+        ch.enterIdle();
+        ch.resetConnectBackoff();
     }
+
+    private ManagedChannel direct(String id) {
+        if (channels.get(id).getState(false) == ConnectivityState.TRANSIENT_FAILURE) reResolve(id);
+        return channels.get(id);
+    }
+
+    /** Direct call that must be answered by {@code id} itself; re-resolves while another node (or nothing) answers. */
+    private NodeTelemetry verifiedTelemetry(String id, long afterEventSeq) {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(6); // > the 5 s JVM DNS cache set in Main
+        while (true) {
+            RuntimeException failure;
+            try {
+                NodeTelemetry t = ObserveGrpc.newBlockingStub(direct(id)).withWaitForReady().withDeadlineAfter(1, TimeUnit.SECONDS)
+                        .telemetry(TelemetryRequest.newBuilder().setAfterEventSeq(afterEventSeq).build());
+                if (t.getStatus().getId().equals(id)) return t;
+                failure = new IllegalStateException("address of " + id + " answered as " + t.getStatus().getId() + " (stale address)");
+            } catch (RuntimeException e) {
+                failure = e;
+            }
+            reResolve(id);
+            if (System.nanoTime() - end >= 0) throw failure;
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw failure;
+            }
+        }
+    }
+
+    /** A fresh, direct call (not the cached view), verified to come from {@code id}. */
+    NodeTelemetry fetch(String id) { return verifiedTelemetry(id, Long.MAX_VALUE); }
 
     /** Fresh telemetry including all retained events of the current process. */
-    NodeTelemetry fetchWithEvents(String id) {
-        return ObserveGrpc.newBlockingStub(channels.get(id)).withWaitForReady().withDeadlineAfter(1, TimeUnit.SECONDS).telemetry(TelemetryRequest.getDefaultInstance());
-    }
+    NodeTelemetry fetchWithEvents(String id) { return verifiedTelemetry(id, 0); }
 
+    /** Log slice of {@code id}; the identity check first makes sure the channel reaches that node. */
     LogSlice log(String id, long from, int limit) {
+        verifiedTelemetry(id, Long.MAX_VALUE);
         return ObserveGrpc.newBlockingStub(channels.get(id)).withWaitForReady().withDeadlineAfter(2, TimeUnit.SECONDS)
                 .log(LogRequest.newBuilder().setFromIndex(from).setLimit(limit).build());
     }

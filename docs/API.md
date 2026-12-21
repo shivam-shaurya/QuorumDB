@@ -47,7 +47,7 @@ Scenario ids: `leader-failover`, `majority-loss`, `isolated-leader`, `snapshot-c
 - `Log(from_index, limit ≤ 200, default 50) → LogSlice`: first available index, last/commit/applied/snapshot indices and entries `{index, term, type, key, client_id, sequence, value_bytes}`. Values are never returned.
 
 ## Node admin API (private), `admin.proto`, admin port 7201
-`quorumdb.admin.v1.NodeAdmin.SetIsolation(isolated, ttl_seconds 1..300) → IsolationReply`. Needs metadata `authorization: Bearer <token>`. Started only when the node has `QUORUMDB_ADMIN_TOKEN` (≥ 16 chars). While isolated, the node drops outgoing peer messages and rejects incoming ones (application-level partition); it heals itself when the TTL expires.
+`quorumdb.admin.v1.NodeAdmin.SetIsolation(isolated, ttl_seconds 1..300) → IsolationReply(isolated, node_id)`. `node_id` (since 2026-12-21) names the answering node so callers can detect a stale address. Needs metadata `authorization: Bearer <token>`. Started only when the node has `QUORUMDB_ADMIN_TOKEN` (≥ 16 chars). While isolated, the node drops outgoing peer messages and rejects incoming ones (application-level partition); it heals itself when the TTL expires.
 
 ## Supervisor HTTP (private), port 7301 in each node container
 - `GET /health` → `{state, running, pid, restarts, lastExitCode, downForMs}`.

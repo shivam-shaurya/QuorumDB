@@ -13,6 +13,7 @@ message IsolationRequest {
 
 message IsolationReply {
   bool isolated = 1;
+  string node_id = 2;  // the answering node, so callers can detect a stale address
 }
 
 service NodeAdmin {
